@@ -25,9 +25,19 @@ test('pet renderer initializes with the immutable preload bridge and plays idle 
  assert.equal(get('video').src,'../assets/pet/working.webm');
  assert.equal(get('#connection').textContent,'2 个 Agent 工作中');
  receive({action:'idle',connected:true,complete:true,sessions:[]});
+ context.Date=class {getHours(){return 10;}};
  context.Math=Object.create(Math);context.Math.random=()=>.5;
  get('video').onended();
  assert.match(get('video').src,/idle-(cube|juggle|swing)\.webm$/);
+ for(const hour of [1,13]){context.Date=class {getHours(){return hour;}};context.Math.random=()=>.3;await get("video").onended();assert.match(get("video").src,/\/idle.webm$/);}
+ context.Date=class {getHours(){return 10;}};context.Math.random=()=>.5;
+ const music={action:'idle',connected:true,complete:true,musicPlaying:true,heartSerial:0,sessions:[]};
+ receive(music);
+ await get('video').onended();
+ assert.match(get('video').src,/idle-swing/);
+ assert.equal(get('#spark').textContent,'♫');
+ receive({...music,heartSerial:1});
+ assert.equal(get('#spark').textContent,'♥');
  const idleSource=get('video').src;
  receive({action:'idle',connected:true,complete:true,sessions:[]});
  assert.equal(get('video').src,idleSource);

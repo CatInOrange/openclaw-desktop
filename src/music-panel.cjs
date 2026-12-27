@@ -8,7 +8,7 @@ function musicBounds(width, expanded, platform, fullscreen, qr = false) {
   const panelWidth = expanded ? 320 : 152;
   return {x:Math.max(0,width-controls-panelWidth),y:platform !== 'win32' && !fullscreen ? 32 : 0,width:panelWidth,height:expanded?(qr?520:280):48};
 }
-function createMusicPanel({app, win, WebContentsView, ipcMain, safeStorage, platform = process.platform}) {
+function createMusicPanel({app, win, WebContentsView, ipcMain, safeStorage, onMusic, platform = process.platform}) {
   const url = pathToFileURL(path.join(__dirname,'music.html')).href;
   const view = new WebContentsView({webPreferences:{preload:path.join(__dirname,'music-preload.cjs'),nodeIntegration:false,contextIsolation:true,sandbox:true,backgroundThrottling:false,partition:'music-player',autoplayPolicy:'no-user-gesture-required'}});
   view.setBackgroundColor('#00000000'); win.contentView.addChildView(view); view.setVisible(false);
@@ -20,6 +20,8 @@ function createMusicPanel({app, win, WebContentsView, ipcMain, safeStorage, plat
   let backend, stopped=false, visible=false, theme={}, current={};
   const api = {call:(...args)=>(backend ||= createMusicApi(path.join(app.getPath('userData'),'music-runtime'))).call(...args),stop:()=>backend?.stop()};
   const controller = new MusicController({api,vault:createMusicVault(app.getPath('userData'),safeStorage),onChange:state=>{
+    const heart=state.track?.liked===true && current.track?.liked===false && current.track.id===state.track.id;
+    if(heart || current.playing!==state.playing) onMusic?.(!!state.playing,heart);
     current=state; layout();
     if(!wc.isDestroyed()) wc.send('music:state',{...state,theme});
   }});

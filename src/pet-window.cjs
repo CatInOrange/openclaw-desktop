@@ -6,7 +6,7 @@ const {createPetState,applyPetEvent,summarizePetState}=require('./pet-state.cjs'
 function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSession}){
  const url=pathToFileURL(path.join(__dirname,'pet.html')).href;
  const settingsUrl=pathToFileURL(path.join(__dirname,'pet-settings.html')).href;
- const state=createPetState();let settingsWin,walkPlan,walkSerial=0;let win,expanded=false,timer,stopped=false,notice='';
+ const state=createPetState();let musicPlaying=false,heartSerial=0;let settingsWin,walkPlan,walkSerial=0;let win,expanded=false,timer,stopped=false,notice='';
  const pref=config.pet&&typeof config.pet==='object'?config.pet:{};config.pet=pref;
  // Migrate only the previous default; preserve explicitly resized pets.
  if(!pref.layoutVersion){if(!pref.size||pref.size===190)pref.size=462;pref.layoutVersion=2;}
@@ -36,7 +36,7 @@ function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSess
   if(!settingsWin||event.sender!==settingsWin.webContents||event.senderFrame!==settingsWin.webContents.mainFrame||event.senderFrame.url!==settingsUrl)throw new Error('Untrusted sender');
   if(name==='initial')return settings();if(name==='update')return updateSettings(patch);if(name==='close')settingsWin.close();
  });
- function publish(){if(settingsWin&&!settingsWin.isDestroyed())settingsWin.webContents.send('pet:settings-state',settings());if(win&&!win.isDestroyed())win.webContents.send('pet:state',{...summarizePetState(state),size,top:pref.top!==false,expanded,notice,roaming:pref.roaming!==false,enabled:pref.enabled!==false,settingsOpen:!!settingsWin});}
+ function publish(){if(settingsWin&&!settingsWin.isDestroyed())settingsWin.webContents.send('pet:settings-state',settings());if(win&&!win.isDestroyed())win.webContents.send('pet:state',{...summarizePetState(state),musicPlaying,heartSerial,size,top:pref.top!==false,expanded,notice,roaming:pref.roaming!==false,enabled:pref.enabled!==false,settingsOpen:!!settingsWin});}
  function ensure(){
   if(win&&!win.isDestroyed())return;
   const area=screen.getPrimaryDisplay().workArea;const d=dimensions();
@@ -85,6 +85,10 @@ function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSess
   else if(name==='open'&&typeof value==='string'&&summarizePetState(state).sessions.some(s=>(s.sessionKey||s.key)===value))openSession(value);
  });
  ensure();const tick=setInterval(publish,1000);tick.unref();
- return {openSettings,event(e){if(e.type==='notice')notice=String(e.message||'');else {if(e.type==='connection')notice='';applyPetEvent(state,e);}if(!canWalk())walkPlan=null;publish();},show(){ensure();pref.enabled=true;win.showInactive();save();},stop(){stopped=true;clearInterval(tick);clearTimeout(timer);persist();ipcMain.removeHandler('pet:command');ipcMain.removeHandler('pet:settings');if(settingsWin&&!settingsWin.isDestroyed())settingsWin.destroy();if(win&&!win.isDestroyed())win.destroy();}};
+ return {openSettings,music(playing,heart){
+  musicPlaying=playing;
+  if(heart&&pref.enabled!==false)heartSerial++;
+  publish();
+ },event(e){if(e.type==='notice')notice=String(e.message||'');else {if(e.type==='connection')notice='';applyPetEvent(state,e);}if(!canWalk())walkPlan=null;publish();},show(){ensure();pref.enabled=true;win.showInactive();save();},stop(){stopped=true;clearInterval(tick);clearTimeout(timer);persist();ipcMain.removeHandler('pet:command');ipcMain.removeHandler('pet:settings');if(settingsWin&&!settingsWin.isDestroyed())settingsWin.destroy();if(win&&!win.isDestroyed())win.destroy();}};
 }
 module.exports={createPetWindow};

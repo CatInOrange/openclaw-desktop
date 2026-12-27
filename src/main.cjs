@@ -314,7 +314,7 @@ else {
       const target = new URL(config.gateway); target.searchParams.set('session', key);
       view.webContents.loadURL(target.href).catch(() => {}); showWindow();
     }});
-    musicPanel = createMusicPanel({app,win,WebContentsView,ipcMain,safeStorage});
+    musicPanel = createMusicPanel({app,win,WebContentsView,ipcMain,safeStorage,onMusic:(playing,heart)=>petWindow?.music(playing,heart)});
     buildTray();
     for (const event of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) {
       win.on(event, () => {

@@ -4,6 +4,17 @@ const video=document.querySelector('video'),card=document.querySelector('#card')
 const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
 let action='',drag=null,opened=false,confirmedIdle=false,lastState=null,playError='',interacting=false,walk=null,walkFrame=null,walkEpoch=0,walkPending=false;
 const idlePool=['idle','idle-cube','idle-juggle','idle-swing'];
+// Pick at clip boundaries so music and time changes never restart a playing clip.
+function companionStep(previous,hour,music,roll){
+ const night=hour>=23||hour<7, midday=hour>=12&&hour<15;
+ if(previous==='idle-swing'||previous==='idle-juggle'||previous==='idle-cube')return 'idle';
+ if(music&&roll<.55)return 'idle-swing';
+ if(music)roll=(roll-.55)/.45;
+ if(previous==='idle'&&roll<(night?.03:midday?.10:.22))return 'idle-walk';
+ if(!music&&roll<(night?.84:midday?.46:0))return 'idle';
+ if(roll>.89)return 'idle-swing';
+ return roll<.68?'idle-cube':'idle-juggle';
+}
 const clickPool=['click-happy','click-shy','click-tickle','click-wave'];
 video.muted=true;video.playsInline=true;
 function play(name){action=name;const playing=name;video.src='../assets/pet/'+name+'.webm';video.loop=!interacting&&!confirmedIdle;video.play().catch(err=>{if(action!==playing||err.name==='AbortError')return;playError='动画播放失败，可点击角色重试，右键查看状态';if(lastState)render(lastState);});}
@@ -24,13 +35,16 @@ video.onended=async()=>{
  if(walk)window.pet.command('walk-step',{id:walk.id,progress:1});
  stopWalk();
  if(!confirmedIdle)return;
- if(lastState.roaming!==false&&!lastState.settingsOpen&&lastState.enabled!==false&&!opened&&!drag&&Math.random()<.2){
+ if(lastState.enabled===false||opened||drag||lastState.settingsOpen){play('idle');return;}
+ const choice=companionStep(action,new Date().getHours(),lastState.musicPlaying,Math.random());
+ if(choice==='idle-walk'&&lastState.roaming!==false){
   const generation=walkEpoch;walkPending=true;
   const plan=await window.pet.command('walk-plan',{direction:Math.random()<.5?-1:1}).catch(()=>null);
   if(generation!==walkEpoch)return;walkPending=false;
   if(plan){walk={...plan,size:lastState.size||462};video.style.scale=plan.direction===1?'-1 1':'1 1';play('idle-walk');return;}
  }
- const pool=idlePool.filter(name=>name!==action);play(pool[Math.floor(Math.random()*pool.length)]);
+ play(choice==='idle-walk'?'idle-cube':choice);
+ if(choice==='idle-swing'&&lastState.musicPlaying)showSpark('♫');
 };
 video.onloadedmetadata=video.onplaying=()=>{if(walk&&walkFrame===null)walkFrame=requestAnimationFrame(driveWalk);};
 video.onerror=()=>{stopWalk();playError='动画加载失败（'+(video.error?.code||'未知')+'）';document.querySelector('#connection').textContent=playError;};
@@ -41,6 +55,7 @@ for(const name of ['smaller','bigger','hide'])document.getElementById(name).oncl
 document.querySelector('#top').onchange=e=>window.pet.command('top',e.target.checked);
 function render(s){
  if(flight!==null&&(s.enabled===false||s.roaming===false||s.settingsOpen||s.expanded))cancelFlight();
+ if(lastState&&s.heartSerial>lastState.heartSerial&&s.enabled!==false&&!s.expanded)showSpark('♥');
  lastState=s;confirmedIdle=s.action==='idle'&&s.connected&&s.complete;
  document.documentElement.style.setProperty('--pet-size',(s.size||462)+'px');
  document.querySelector('#top').checked=s.top!==false;
@@ -60,11 +75,12 @@ window.pet.onState(render);
 function react(clip,symbol){
  stopWalk();interacting=true;playError='';play(clip);
  video.classList.remove('squash');void video.offsetWidth;video.classList.add('squash');
- if(symbol){
+ if(symbol)showSpark(symbol);
+}
+function showSpark(symbol){
   const spark=document.querySelector('#spark');
   spark.textContent=symbol;
   spark.classList.remove('rise');void spark.offsetWidth;spark.classList.add('rise');
- }
 }
 function stroke(e){
  const r=video.getBoundingClientRect(),x=e.clientX,t=e.timeStamp;

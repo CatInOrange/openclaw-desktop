@@ -4,7 +4,7 @@ const video=document.querySelector('video'),card=document.querySelector('#card')
 const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
 let action='',drag=null,opened=false,confirmedIdle=false,lastState=null,playError='',interacting=false,walk=null,walkFrame=null,walkEpoch=0,walkPending=false;
 const idlePool=['idle','idle-cube','idle-juggle','idle-swing'];
-const clickPool=['click-happy','click-shy','click-angry','click-tickle','click-wave'];
+const clickPool=['click-happy','click-shy','click-tickle','click-wave'];
 video.muted=true;video.playsInline=true;
 function play(name){action=name;const playing=name;video.src='../assets/pet/'+name+'.webm';video.loop=!interacting&&!confirmedIdle;video.play().catch(err=>{if(action!==playing||err.name==='AbortError')return;playError='动画播放失败，可点击角色重试，右键查看状态';if(lastState)render(lastState);});}
 function stopWalk(){const hadWalk=walk||walkPending;walkEpoch++;walkPending=false;if(walkFrame!==null)cancelAnimationFrame(walkFrame);walkFrame=null;if(hadWalk)window.pet.command('walk-stop');walk=null;}
@@ -82,15 +82,27 @@ function cancelFlight(){
 function toss(d,t){
  const first=d.samples[0],dt=Math.max(16,t-first.t);
  const vx=(d.x-first.x)/dt,vy=(d.y-first.y)/dt;
- if(opened||lastState?.roaming===false||t-d.t>65||Math.hypot(vx,vy)<1.1){restore();return;}
+ if(opened||lastState?.settingsOpen||lastState?.enabled===false||lastState?.roaming===false||t-d.t>65||Math.hypot(vx,vy)<1.1){restore();return;}
  const distance=Math.max(-540,Math.min(540,vx*250));
- const height=Math.min(250,65+Math.max(0,-vy)*85);
+ // Work in display-relative DIPs, including monitors with negative origins.
+ const area=window.screen;
+ const left=area?area.availLeft-window.screenX:-Infinity;
+ const right=area?left+area.availWidth-window.outerWidth:Infinity;
+ const up=area?Math.max(0,window.screenY-area.availTop):Infinity;
+ const height=Math.min(up,250,65+Math.max(0,-vy)*85);
+ const wall=distance<0?Math.min(0,left):Math.max(0,right);
  let x=0,y=0,start;
  function step(now){
   start??=now;
   const p=Math.min(1,(now-start)/540);
-  const nx=Math.round(distance*p*(2-p)),ny=Math.round(-4*height*p*(1-p));
-  window.pet.command('move',{x:nx-x,y:ny-y});x=nx;y=ny;
+  const travel=distance*p*(2-p);
+  const bounced=Math.abs(travel)>Math.abs(wall);
+  const nx=Math.round(Math.max(left,Math.min(right,bounced?wall-(travel-wall)*.42:travel)));
+  // Land at release height; a small second hop dissipates the impact.
+  const phase=p<.75?p/.75:(p-.75)/.25;
+  const ny=Math.round(-4*height*phase*(1-phase)*(p<.75?1:.115));
+  if(nx!==x||ny!==y)window.pet.command('move',{x:nx-x,y:ny-y});
+  x=nx;y=ny;
   if(p<1)flight=requestAnimationFrame(step);
   else {flight=null;react('click-shy','✦');}
  }
@@ -109,7 +121,7 @@ pet.onpointermove=e=>{
  const x=e.screenX,y=e.screenY,t=e.timeStamp;
  if(!drag.moved){
   if(Math.hypot(x-drag.x,y-drag.y)<5)return;
-  drag.moved=true;react('click-tickle','!');
+  taps=[];drag.moved=true;react('click-tickle','!');
   pet.classList.add('lifted');
  }
  window.pet.command('move',{x:x-drag.x,y:y-drag.y});
@@ -123,7 +135,8 @@ pet.onpointerup=e=>{
  if(pet.hasPointerCapture(e.pointerId))pet.releasePointerCapture(e.pointerId);
  if(d.moved){toss(d,e.timeStamp);return;}
  taps=taps.filter(t=>e.timeStamp-t<1500);taps.push(e.timeStamp);
- if(taps.length>=4)react('click-angry','!!');
+ if(taps.length===2)react('click-tickle','?');
+ else if(taps.length>=4)react('click-angry','!!');
  else react(clickPool[Math.floor(Math.random()*clickPool.length)]);
 };
 pet.onpointercancel=pet.onlostpointercapture=()=>{

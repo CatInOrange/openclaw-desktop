@@ -49,9 +49,20 @@ test('pet renderer initializes with the immutable preload bridge and plays idle 
   down(timeStamp);pet.onpointerup({pointerId:1,timeStamp});
  }
  assert.match(get('video').src,/click-angry/);
+ Object.assign(context,{screen:{availLeft:-1000,availTop:0,availWidth:1000},screenX:-220,screenY:35,outerWidth:200});
+ const startMove=commands.length;
  down(500);pet.onpointermove({screenX:110,screenY:10,timeStamp:540});
  pet.onpointerup({pointerId:1,timeStamp:545});
- frame(0);frame(270);frame(540);
+ frame(0);frame(200);frame(405);frame(470);frame(540);
+ const moves=commands.slice(startMove+1).filter(([name])=>name==='move').map(([,delta])=>delta);
+ let dx=0,dy=0;
+ for(const move of moves){
+  dx+=move.x;dy+=move.y;
+  assert.ok(dx<=20&&dx>=-780&&dy>=-35&&dy<=0);
+ }
+ assert.ok(dx<0);assert.equal(dy,0);
+ assert.ok(moves.at(-1).y>0);
+
  assert.match(get('video').src,/click-shy/);
  get('video').onended();assert.match(get('video').src,/working/);
  down(700);pet.onpointermove({screenX:110,screenY:10,timeStamp:740});

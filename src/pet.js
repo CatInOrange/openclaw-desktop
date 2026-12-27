@@ -6,7 +6,7 @@ let action='',drag=null,opened=false,confirmedIdle=false,lastState=null,playErro
 const idlePool=['idle','idle-cube','idle-juggle','idle-swing'];
 const clickPool=['click-happy','click-shy','click-angry','click-tickle','click-wave'];
 video.muted=true;video.playsInline=true;
-function play(name){action=name;video.src='../assets/pet/'+name+'.webm';video.loop=!interacting&&!confirmedIdle;video.play().catch(()=>{playError='动画播放失败，可点击角色重试，右键查看状态';if(lastState)render(lastState);});}
+function play(name){action=name;const playing=name;video.src='../assets/pet/'+name+'.webm';video.loop=!interacting&&!confirmedIdle;video.play().catch(err=>{if(action!==playing||err.name==='AbortError')return;playError='动画播放失败，可点击角色重试，右键查看状态';if(lastState)render(lastState);});}
 function stopWalk(){const hadWalk=walk||walkPending;walkEpoch++;walkPending=false;if(walkFrame!==null)cancelAnimationFrame(walkFrame);walkFrame=null;if(hadWalk)window.pet.command('walk-stop');walk=null;}
 function restore(){interacting=false;stopWalk();action='';if(lastState)render(lastState);}
 function driveWalk(){
@@ -19,6 +19,7 @@ function driveWalk(){
  if(progress<1)walkFrame=requestAnimationFrame(driveWalk);else walkFrame=null;
 }
 video.onended=async()=>{
+ if(drag?.moved||flight!==null){video.play().catch(()=>{});return;}
  if(interacting){restore();return;}
  if(walk)window.pet.command('walk-step',{id:walk.id,progress:1});
  stopWalk();
@@ -39,6 +40,7 @@ document.querySelector('#dismiss').onclick=()=>expand(false);
 for(const name of ['smaller','bigger','hide'])document.getElementById(name).onclick=()=>window.pet.command(name);
 document.querySelector('#top').onchange=e=>window.pet.command('top',e.target.checked);
 function render(s){
+ if(flight!==null&&(s.enabled===false||s.roaming===false||s.settingsOpen||s.expanded))cancelFlight();
  lastState=s;confirmedIdle=s.action==='idle'&&s.connected&&s.complete;
  document.documentElement.style.setProperty('--pet-size',(s.size||462)+'px');
  document.querySelector('#top').checked=s.top!==false;
@@ -52,20 +54,87 @@ function render(s){
  const list=document.querySelector('#sessions');list.replaceChildren();
  for(const row of (s.sessions||[]).filter(row=>row.active||row.waiting||row.error).slice(0,60)){const b=document.createElement('button');b.className='row';b.textContent=(row.waiting?'待批准':row.error&&!row.active?'运行异常':statuses[row.action]||'状态未知')+' · '+(row.agentId||'Agent')+' · '+(row.title||row.sessionKey||row.key||'会话');b.onclick=()=>window.pet.command('open',row.sessionKey||row.key);list.append(b);}
 }
-window.pet.onState(render);
 const pet=document.querySelector('#pet');
-pet.onpointerdown=e=>{if(e.button!==0)return;if(walk||walkPending)restore();drag={x:e.screenX,y:e.screenY,startX:e.screenX,startY:e.screenY,moved:false};e.currentTarget.setPointerCapture(e.pointerId);};
-pet.onpointermove=e=>{if(!drag)return;if(!drag.moved&&Math.hypot(e.screenX-drag.startX,e.screenY-drag.startY)<5)return;drag.moved=true;window.pet.command('move',{x:e.screenX-drag.x,y:e.screenY-drag.y});drag.x=e.screenX;drag.y=e.screenY;};
-pet.onpointerup=e=>{if(!drag)return;const clicked=!drag.moved;drag=null;if(pet.hasPointerCapture(e.pointerId))pet.releasePointerCapture(e.pointerId);if(clicked){
- stopWalk();interacting=true;playError='';play(clickPool[Math.floor(Math.random()*clickPool.length)]);
+let strokes=null, lastPat=-Infinity, taps=[], flight=null;
+window.pet.onState(render);
+function react(clip,symbol){
+ stopWalk();interacting=true;playError='';play(clip);
  video.classList.remove('squash');void video.offsetWidth;video.classList.add('squash');
-}};
-
-pet.onpointercancel=pet.onlostpointercapture=()=>{drag=null;};
+ if(symbol){
+  const spark=document.querySelector('#spark');
+  spark.textContent=symbol;
+  spark.classList.remove('rise');void spark.offsetWidth;spark.classList.add('rise');
+ }
+}
+function stroke(e){
+ const r=video.getBoundingClientRect(),x=e.clientX,t=e.timeStamp;
+ if(opened||flight!==null||e.buttons||e.clientY>r.top+r.height*.46||t-lastPat<2000){strokes=null;return;}
+ if(!strokes||t-strokes.start>1200){strokes={start:t,x,dir:0,count:0};return;}
+ if(Math.abs(x-strokes.x)<Math.max(8,r.height*.08))return;
+ const dir=Math.sign(x-strokes.x);
+ if(dir!==strokes.dir)strokes.count++;
+ strokes.dir=dir;strokes.x=x;
+ if(strokes.count>=3){lastPat=t;strokes=null;taps=[];react('click-happy','♥');}
+}
+function cancelFlight(){
+ if(flight!==null){cancelAnimationFrame(flight);flight=null;restore();}
+}
+function toss(d,t){
+ const first=d.samples[0],dt=Math.max(16,t-first.t);
+ const vx=(d.x-first.x)/dt,vy=(d.y-first.y)/dt;
+ if(opened||lastState?.roaming===false||t-d.t>65||Math.hypot(vx,vy)<1.1){restore();return;}
+ const distance=Math.max(-540,Math.min(540,vx*250));
+ const height=Math.min(250,65+Math.max(0,-vy)*85);
+ let x=0,y=0,start;
+ function step(now){
+  start??=now;
+  const p=Math.min(1,(now-start)/540);
+  const nx=Math.round(distance*p*(2-p)),ny=Math.round(-4*height*p*(1-p));
+  window.pet.command('move',{x:nx-x,y:ny-y});x=nx;y=ny;
+  if(p<1)flight=requestAnimationFrame(step);
+  else {flight=null;react('click-shy','✦');}
+ }
+ flight=requestAnimationFrame(step);
+}
+pet.onpointerdown=e=>{
+ if(e.button!==0||drag)return;
+ cancelFlight();strokes=null;
+ if(walk||walkPending)restore();
+ const sample={x:e.screenX,y:e.screenY,t:e.timeStamp};
+ drag={...sample,samples:[sample],moved:false};
+ e.currentTarget.setPointerCapture(e.pointerId);
+};
+pet.onpointermove=e=>{
+ if(!drag)return;
+ const x=e.screenX,y=e.screenY,t=e.timeStamp;
+ if(!drag.moved){
+  if(Math.hypot(x-drag.x,y-drag.y)<5)return;
+  drag.moved=true;react('click-tickle','!');
+  pet.classList.add('lifted');
+ }
+ window.pet.command('move',{x:x-drag.x,y:y-drag.y});
+ Object.assign(drag,{x,y,t});
+ drag.samples.push({x,y,t});
+ while(drag.samples.length>1&&t-drag.samples[0].t>100)drag.samples.shift();
+};
+pet.onpointerup=e=>{
+ if(!drag)return;
+ const d=drag;drag=null;pet.classList.remove('lifted');
+ if(pet.hasPointerCapture(e.pointerId))pet.releasePointerCapture(e.pointerId);
+ if(d.moved){toss(d,e.timeStamp);return;}
+ taps=taps.filter(t=>e.timeStamp-t<1500);taps.push(e.timeStamp);
+ if(taps.length>=4)react('click-angry','!!');
+ else react(clickPool[Math.floor(Math.random()*clickPool.length)]);
+};
+pet.onpointercancel=pet.onlostpointercapture=()=>{
+ if(!drag)return;
+ const held=drag.moved;drag=null;pet.classList.remove('lifted');if(held)restore();
+};
 // Sample the actual video alpha: empty pixels pass clicks to windows underneath.
 document.addEventListener('pointermove',e=>{
  let hit=opened||!!drag;
  if(!hit&&video.readyState>=2){try{const r=video.getBoundingClientRect(),w=Math.ceil(r.width),h=Math.ceil(r.height);if(canvas.width!==w)canvas.width=w;if(canvas.height!==h)canvas.height=h;ctx.clearRect(0,0,w,h);const scale=Math.min(w/video.videoWidth,h/video.videoHeight),vw=video.videoWidth*scale,vh=video.videoHeight*scale;ctx.drawImage(video,(w-vw)/2,(h-vh)/2,vw,vh);const x=Math.floor(e.clientX-r.left),y=Math.floor(e.clientY-r.top);hit=x>=0&&x<w&&y>=0&&y<h&&ctx.getImageData(video.style.scale==='-1 1'?w-1-x:x,y,1,1).data[3]>24;}catch{hit=true;}}
+ if(hit&&!drag)stroke(e);else strokes=null;
  window.pet.command('hit',hit);
 });
 document.addEventListener('pointerleave',()=>{if(!drag&&!opened)window.pet.command('hit',false);});

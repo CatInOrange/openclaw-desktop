@@ -44,4 +44,17 @@ test('pet renderer initializes with the immutable preload bridge and plays idle 
  assert.ok(commands.some(c=>c[0]==='walk-step'&&c[1].progress===.5));
  receive({action:'working',connected:true,complete:true,sessions:[]});
  const before=commands.length;frame?.();assert.equal(commands.length,before);assert.equal(frame,null);
+ const down=timeStamp=>pet.onpointerdown({button:0,screenX:10,screenY:10,currentTarget:pet,pointerId:1,timeStamp});
+ for(const timeStamp of [100,200,300,400]){
+  down(timeStamp);pet.onpointerup({pointerId:1,timeStamp});
+ }
+ assert.match(get('video').src,/click-angry/);
+ down(500);pet.onpointermove({screenX:110,screenY:10,timeStamp:540});
+ pet.onpointerup({pointerId:1,timeStamp:545});
+ frame(0);frame(270);frame(540);
+ assert.match(get('video').src,/click-shy/);
+ get('video').onended();assert.match(get('video').src,/working/);
+ down(700);pet.onpointermove({screenX:110,screenY:10,timeStamp:740});
+ pet.onpointerup({pointerId:1,timeStamp:940});
+ assert.match(get('video').src,/working/);
 });

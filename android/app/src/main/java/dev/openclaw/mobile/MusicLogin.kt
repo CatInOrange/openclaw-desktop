@@ -17,9 +17,20 @@ internal object MusicLogin {
         return if (items.any { it.startsWith("MUSIC_U=") }) items.joinToString("; ") else ""
     }
 
-    fun failure(code: Int) = when (code) {
-        8821 -> "网易云要求安全验证（8821），请点下方官方网页登录，选择手机号登录。"
-        503 -> "验证码错误或已失效，请核对最新短信"
-        else -> "短信请求未通过（返回码 $code），可尝试官方网页登录或扫码"
+    const val mobileLogin = "https://y.music.163.com/m/login"
+    private val hosts = setOf("music.163.com", "y.music.163.com", "login.163.com",
+        "passport.163.com", "qa-yyy.igame.163.com")
+    fun allowed(scheme: String?, host: String?, port: Int) =
+        scheme == "https" && host in hosts && port in setOf(-1, 443)
+
+    fun failure(code: Int, sending: Boolean = false): String {
+        val stage = if (sending) "发送短信" else "验证码登录"
+        val reason = when {
+            code == 8821 -> "网易云要求安全验证，请尝试官方网页登录"
+            code == 503 && !sending -> "请核对最新验证码是否有效"
+            code == 429 -> "请求过于频繁，请稍后再试"
+            else -> "网易云未通过请求，可尝试官方网页登录或扫码"
+        }
+        return "$stage（返回码 $code）：$reason"
     }
 }

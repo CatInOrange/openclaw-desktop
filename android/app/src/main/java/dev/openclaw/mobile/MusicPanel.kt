@@ -84,9 +84,18 @@ internal class MusicPanel(private val activity: Activity, toolbar: LinearLayout)
             }.onFailure { Toast.makeText(activity, "无法分享二维码", Toast.LENGTH_SHORT).show() }
         } })
         form.addView(TextView(activity).apply { text = "单机登录：短信验证码（+86 中国大陆）"; textSize = 13f })
-        val phone = EditText(activity).apply { hint = "手机号"; inputType = InputType.TYPE_CLASS_PHONE; setSingleLine() }
-        val code = EditText(activity).apply { hint = "短信验证码"; isSaveEnabled = false; inputType = InputType.TYPE_CLASS_NUMBER; setSingleLine(); importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO }
+        val phone = EditText(activity).apply { hint = "手机号"; isSaveEnabled = false; inputType = InputType.TYPE_CLASS_PHONE; transformationMethod = android.text.method.PasswordTransformationMethod.getInstance(); setSingleLine() }
+        val code = EditText(activity).apply { hint = "短信验证码"; isSaveEnabled = false; inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD; setSingleLine(); importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO }
         form.addView(phone); form.addView(code)
+        form.addView(CheckBox(activity).apply {
+            text = "显示手机号和验证码"
+            setOnCheckedChangeListener { _, show ->
+                listOf(phone, code).forEach {
+                    it.transformationMethod = if (show) null else android.text.method.PasswordTransformationMethod.getInstance()
+                    it.setSelection(it.length())
+                }
+            }
+        })
         form.addView(Button(activity).apply { text = "发送验证码"; setOnClickListener {
             if (!phone.text.toString().matches(Regex("[0-9]{6,15}"))) { phone.error = "请填写手机号"; return@setOnClickListener }
             send("sms", phone.text.toString()); isEnabled = false; text = "60 秒后可重发"
@@ -104,7 +113,17 @@ internal class MusicPanel(private val activity: Activity, toolbar: LinearLayout)
             }
         }
         form.addView(submit)
+        val webLogin = Button(activity).apply {
+            text = "网易云官方网页登录（可尝试手机号）"
+            setOnClickListener {
+                code.text.clear()
+                send("webStart")
+                showMusicWebsite(activity) { session -> send("webFinish", code = session) }
+            }
+        }
+        form.addView(webLogin)
         loginUi = { state ->
+            webLogin.isEnabled = !state.busy
             form.visibility = if (state.authenticated) View.GONE else View.VISIBLE
             if (state.authenticated) code.text.clear()
             status.text = state.message

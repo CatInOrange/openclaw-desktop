@@ -36,8 +36,8 @@ internal object MusicCrypto {
 
 internal class MusicApi {
     var cookie = ""
-    fun call(path: String, data: JSONObject = JSONObject(), web: Boolean = false, authenticated: Boolean = true): JSONObject {
-        val sentCookie = if (authenticated) cookie else ""
+    fun call(path: String, data: JSONObject = JSONObject(), web: Boolean = false, authenticated: Boolean = true, pending: String = ""): JSONObject {
+        val sentCookie = if (authenticated) cookie else pending
         val cookies = sentCookie.split(';').mapNotNull { val pair = it.trim().split('=', limit = 2); if (pair.size == 2) pair[0] to pair[1] else null }.toMap()
         val envelope: Map<String, String>
         val endpoint: String
@@ -61,8 +61,8 @@ internal class MusicApi {
         try {
             connection.outputStream.use { out -> out.write(envelope.entries.joinToString("&") { "${it.key}=${encode(it.value)}" }.toByteArray()) }
             val response = connection.responseCode
-            require(response == 200) { "音乐网络请求失败，请稍后重试" }
-            val result = connection.inputStream.use { input ->
+            require(response == 200 || (response == 400 && path in setOf("/api/w/login/cellphone", "/api/sms/captcha/sent"))) { "音乐网络请求失败，请稍后重试" }
+            val result = (if (response == 200) connection.inputStream else checkNotNull(connection.errorStream)).use { input ->
                 val output = java.io.ByteArrayOutputStream(); val buffer = ByteArray(65536)
                 while (true) { val n = input.read(buffer); if (n < 0) break; require(output.size() + n <= 8 * 1024 * 1024); output.write(buffer, 0, n) }
                 val bytes = output.toByteArray()

@@ -28,6 +28,10 @@ class MusicService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadScheduledExecutor()
     private val api = MusicApi()
+    private var smsPhone = ""
+    private var smsSession = ""
+    private var smsUntil = 0L
+    private fun clearSms() { smsPhone = ""; smsSession = ""; smsUntil = 0L }
     private lateinit var vault: MusicVault
     private lateinit var media: MediaSession
     private lateinit var audio: AudioManager
@@ -87,6 +91,12 @@ class MusicService : Service() {
         worker.execute {
             if (!alive || (action in listOf("toggle", "play", "next") && epoch != pauseEpoch)) return@execute
             emit { current -> current.copy(busy = true) }
+            if (action in listOf("sms", "login", "logout", "webStart", "webFinish")) clearSms()
+            if (action in listOf("webStart", "webFinish")) {
+                if (authenticated) { emit { it.copy(busy = false) }; return@execute }
+                loginGeneration++
+                emit { it.copy(qr = "", message = "等待网易云网页登录") }
+            }
             if (action == "sms" || action == "smsLogin") {
                 if (authenticated) { emit { it.copy(busy = false) }; return@execute }
                 loginGeneration++
@@ -98,16 +108,26 @@ class MusicService : Service() {
                     "pause" -> pause()
                     "logout" -> { resetSession(); emit { current -> State(message = "已退出网易云登录") } }
                     "login" -> login()
+                    "webStart" -> Unit
+                    "webFinish" -> acceptLogin(JSONObject().put("sessionCookie", MusicLogin.websiteSession(code)))
                     "sms" -> {
                         require(phone.matches(Regex("[0-9]{6,15}"))) { "请输入手机号码（中国大陆）" }
                         val result = api.call("/api/sms/captcha/sent", JSONObject().put("ctcode", "86").put("secrete", "music_middleuser_pclogin").put("cellphone", phone), true, false)
-                        require(result.optInt("code") == 200) { "验证码发送失败或需要风控验证，请使用二维码登录" }
+                        require(result.optInt("code") == 200) { MusicLogin.failure(result.optInt("code")) }
+                        smsSession = MusicLogin.merge(result.optString("sessionCookie"))
+                        smsPhone = phone
+                        smsUntil = SystemClock.elapsedRealtime() + 300000
                         emit { current -> current.copy(message = "验证码已发送，请输入短信验证码") }
                     }
                     "smsLogin" -> {
                         require(phone.matches(Regex("[0-9]{6,15}")) && code.matches(Regex("[0-9]{4,8}"))) { "请填写手机号和短信验证码" }
-                        val result = api.call("/api/w/login/cellphone", JSONObject().put("type", "1").put("https", "true").put("phone", phone).put("countrycode", "86").put("captcha", code).put("remember", "true").put("secureCaptcha", ""), true, false)
-                        require(result.optInt("code") == 200) { "短信验证未通过（返回码 ${result.optInt("code")}），请检查验证码或改用扫码" }
+                        val pending = if (phone == smsPhone && SystemClock.elapsedRealtime() < smsUntil) smsSession else ""
+                        val data = JSONObject().put("type", "1").put("https", "true").put("phone", phone)
+                            .put("countrycode", "86").put("captcha", code).put("remember", "true")
+                        val result = api.call("/api/w/login/cellphone", data, true, false, pending)
+                        require(result.optInt("code") == 200) { MusicLogin.failure(result.optInt("code")) }
+                        result.put("sessionCookie", MusicLogin.merge(pending, result.optString("sessionCookie")))
+                        clearSms()
                         acceptLogin(result)
                     }
                     "like" -> {
@@ -126,7 +146,7 @@ class MusicService : Service() {
                     }
                 }
             } catch (error: Exception) {
-                if (api.cookie.isEmpty()) resetSession()
+                if (api.cookie.isEmpty() && action !in listOf("sms", "smsLogin")) resetSession()
                 if (action in listOf("toggle", "play", "next")) pause()
                 // Only our own fixed messages, never upstream URLs/cookies/errors.
                 val message = if (error is IllegalArgumentException || error is IllegalStateException) error.message?.takeIf { it.any { c -> c.code > 127 } } else null

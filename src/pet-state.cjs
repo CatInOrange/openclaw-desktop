@@ -69,7 +69,7 @@ function applyPetEvent(state, event, now = Date.now()) {
   }
   if (event.type === 'tool' && event.toolCallId && event.runId) {
     const id = JSON.stringify([event.runId, event.toolCallId]);
-    if (event.phase === 'start') {s.runs.add(event.runId); s.tools.set(id, {runId: event.runId});}
+    if (event.phase === 'start') {s.runs.add(event.runId); s.tools.set(id, {runId: event.runId,editing:event.editing===true});}
     else if (event.phase === 'end') {s.tools.delete(id); s.resultAt = now;}
   }
   if (event.type === 'approval' && event.approvalId) {
@@ -101,6 +101,7 @@ function summarizePetState(state, now = Date.now()) {
   if (!state.connected) action = 'offline';
   else if (!focus && !complete) action = 'unknown';
   else if (!focus && state.feedback?.until > now) action = state.feedback.action;
-  return {action, connected: state.connected, complete, activeAgents, activeSessions, waitingCount, errorCount, sessions, focus: focus?.id || null};
+  const editing=action==="working"&&Array.from(state.sessions.get(focus.id).tools.values()).some(t=>t.editing);
+  return {...(editing?{editing:true}:{}),action, connected: state.connected, complete, activeAgents, activeSessions, waitingCount, errorCount, sessions, focus: focus?.id || null};
 }
 module.exports = {createPetState, applyPetEvent, summarizePetState};

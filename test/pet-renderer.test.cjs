@@ -15,6 +15,7 @@ test('pet renderer initializes with the immutable preload bridge and plays idle 
  const bridge={command:(...args)=>{commands.push(args);return Promise.resolve(args[0]==='walk-plan'?{id:1,startX:500,targetX:400,y:300,direction:-1,leadSec:2,tailSec:2}:undefined);},onState:fn=>{receive=fn;}};
  Object.defineProperty(context,'pet',{value:bridge,writable:false,configurable:false});
  context.window=context;
+ for(const file of ['pet-catalog.js','pet-routine.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../src',file),'utf8'),context);
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/pet.js'),'utf8'),context);
  assert.equal(typeof receive,'function');
  receive({action:'offline',connected:false,complete:false,sessions:[]});
@@ -28,13 +29,13 @@ test('pet renderer initializes with the immutable preload bridge and plays idle 
  context.Date=class {getHours(){return 10;}};
  context.Math=Object.create(Math);context.Math.random=()=>.5;
  get('video').onended();
- assert.match(get('video').src,/idle-(cube|juggle|swing)\.webm$/);
- for(const hour of [1,13]){context.Date=class {getHours(){return hour;}};context.Math.random=()=>.3;await get("video").onended();assert.match(get("video").src,/\/idle.webm$/);}
+ assert.match(get('video').src,/pet-069\.webm$/);
+ for(const hour of [1,13]){context.Date=class {getHours(){return hour;}};context.Math.random=()=>.3;await get("video").onended();assert.match(get("video").src,hour===1?/pet-002/:/idle.webm$/);}
  context.Date=class {getHours(){return 10;}};context.Math.random=()=>.5;
  const music={action:'idle',connected:true,complete:true,musicPlaying:true,heartSerial:0,sessions:[]};
  receive(music);
  await get('video').onended();
- assert.match(get('video').src,/idle-swing/);
+ assert.match(get('video').src,/pet-047/);
  assert.equal(get('#spark').textContent,'♫');
  receive({...music,heartSerial:1});
  assert.equal(get('#spark').textContent,'♥');
@@ -73,7 +74,7 @@ test('pet renderer initializes with the immutable preload bridge and plays idle 
  assert.ok(dx<0);assert.equal(dy,0);
  assert.ok(moves.at(-1).y>0);
 
- assert.match(get('video').src,/click-shy/);
+ assert.match(get('video').src,/pet-096/);
  get('video').onended();assert.match(get('video').src,/working/);
  down(700);pet.onpointermove({screenX:110,screenY:10,timeStamp:740});
  pet.onpointerup({pointerId:1,timeStamp:940});

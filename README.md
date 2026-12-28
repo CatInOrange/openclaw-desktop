@@ -84,3 +84,5 @@ Linux 不运行 GUI 或虚拟显示测试。Windows 的实际播放、声音、�
 
 
 v0.4.7 起目录版采用固定启动器＋版本目录。旧 v0.4.6 目录版首次需要手动换一次新 ZIP，之后用根目录 OpenClaw.exe 启动并在托盘更新。详细规则、回退和验证边界见 [目录版更新](docs/DIRECTORY-UPDATES.md)。本阶段是整包更新，尚未实现文件级增量。
+
+桌宠动画来自 [PC2005-cloud/dsh-pet](https://github.com/PC2005-cloud/dsh-pet)，禁止商用，详见[形象署名与 CC BY-NC-SA 4.0 许可](assets/pet/NOTICE.md)。

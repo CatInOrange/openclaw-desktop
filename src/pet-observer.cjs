@@ -48,7 +48,7 @@ function installPetObserver({initiallyActive = true} = {}) {
       push({type: 'run', ...ident(p), phase: d.phase}); dirty = true;
     }
     if (p.stream === 'tool' && typeof d.toolCallId === 'string' && ['start', 'result', 'end'].includes(d.phase)) {
-      push({type: 'tool', ...ident(p), toolCallId: d.toolCallId, phase: d.phase === 'start' ? 'start' : 'end'});
+      push({type: 'tool', ...ident(p), toolCallId: d.toolCallId, ...(['apply_patch','edit','write'].includes(d.name)?{editing:true}:{}), phase: d.phase === 'start' ? 'start' : 'end'});
     }
     if (p.stream === 'execution' && d.approval) approval({...p, phase: d.approval.state, approval: d.approval});
   }

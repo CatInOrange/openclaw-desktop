@@ -4,6 +4,14 @@ const {pathToFileURL}=require('node:url');
 const {planWalk,walkPosition}=require('./pet-motion.cjs');
 const {createPetState,applyPetEvent,summarizePetState}=require('./pet-state.cjs');
 function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSession}){
+ let gallery;
+ function openGallery(){
+  if(gallery&&!gallery.isDestroyed()){gallery.show();gallery.focus();return;}
+  gallery=new BrowserWindow({width:820,height:620,minWidth:600,minHeight:450,autoHideMenuBar:true,backgroundColor:'#121923',webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});
+  gallery.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  gallery.webContents.on('will-navigate',e=>e.preventDefault());
+  gallery.loadFile(path.join(__dirname,'pet-gallery.html'));
+ }
  const url=pathToFileURL(path.join(__dirname,'pet.html')).href;
  const settingsUrl=pathToFileURL(path.join(__dirname,'pet-settings.html')).href;
  const state=createPetState();let musicPlaying=false,heartSerial=0;let settingsWin,walkPlan,walkSerial=0;let win,expanded=false,timer,stopped=false,notice='';
@@ -48,6 +56,7 @@ function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSess
   win.webContents.on('context-menu',()=>{
    win.setIgnoreMouseEvents(false);
    Menu.buildFromTemplate([
+    {label:'动作图鉴…',click:openGallery},
     {label:'桌宠设置…',click:openSettings},
     {label:'OpenClaw 工作状态',click:()=>{expanded=true;resize();publish();}},
     {type:'separator'},
@@ -89,6 +98,6 @@ function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSess
   musicPlaying=playing;
   if(heart&&pref.enabled!==false)heartSerial++;
   publish();
- },event(e){if(e.type==='notice')notice=String(e.message||'');else {if(e.type==='connection')notice='';applyPetEvent(state,e);}if(!canWalk())walkPlan=null;publish();},show(){ensure();pref.enabled=true;win.showInactive();save();},stop(){stopped=true;clearInterval(tick);clearTimeout(timer);persist();ipcMain.removeHandler('pet:command');ipcMain.removeHandler('pet:settings');if(settingsWin&&!settingsWin.isDestroyed())settingsWin.destroy();if(win&&!win.isDestroyed())win.destroy();}};
+ },event(e){if(e.type==='notice')notice=String(e.message||'');else {if(e.type==='connection')notice='';applyPetEvent(state,e);}if(!canWalk())walkPlan=null;publish();},show(){ensure();pref.enabled=true;win.showInactive();save();},stop(){stopped=true;if(gallery&&!gallery.isDestroyed())gallery.destroy();clearInterval(tick);clearTimeout(timer);persist();ipcMain.removeHandler('pet:command');ipcMain.removeHandler('pet:settings');if(settingsWin&&!settingsWin.isDestroyed())settingsWin.destroy();if(win&&!win.isDestroyed())win.destroy();}};
 }
 module.exports={createPetWindow};

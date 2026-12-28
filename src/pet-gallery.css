@@ -1,0 +1,7 @@
+:root{color-scheme:dark;font:14px "Microsoft YaHei UI",sans-serif;color:#edf5ff;background:#121923}
+body{margin:20px}header{display:flex;align-items:center;gap:14px;height:44px}strong{font-size:18px}output{margin-right:auto;color:#91dfcf}
+main{display:grid;grid-template-columns:48% auto;gap:18px;height:calc(100vh - 100px);margin-top:16px}
+section{align-self:center;text-align:center}video{width:100%;aspect-ratio:16/9;background:radial-gradient(#364d65,#192534);border-radius:20px}
+small,button:disabled{color:#8d9caa}nav{overflow:auto;display:grid;gap:7px;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));align-content:start}
+button,select{background:#202e40;border:1px solid transparent;border-radius:10px;padding:10px;color:inherit;font:inherit}
+button:enabled:hover,button[aria-pressed=true]{background:#214446;border-color:#77d7c3;cursor:pointer}

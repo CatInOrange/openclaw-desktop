@@ -3,21 +3,30 @@
 const video=document.querySelector('video'),card=document.querySelector('#card');
 const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d',{willReadFrequently:true});
 let action='',drag=null,opened=false,confirmedIdle=false,lastState=null,playError='',interacting=false,walk=null,walkFrame=null,walkEpoch=0,walkPending=false;
-const idlePool=['idle','idle-cube','idle-juggle','idle-swing'];
-// Pick at clip boundaries so music and time changes never restart a playing clip.
-function companionStep(previous,hour,music,roll){
- const night=hour>=23||hour<7, midday=hour>=12&&hour<15;
- if(previous==='idle-swing'||previous==='idle-juggle'||previous==='idle-cube')return 'idle';
- if(music&&roll<.55)return 'idle-swing';
- if(music)roll=(roll-.55)/.45;
- if(previous==='idle'&&roll<(night?.03:midday?.10:.22))return 'idle-walk';
- if(!music&&roll<(night?.84:midday?.46:0))return 'idle';
- if(roll>.89)return 'idle-swing';
- return roll<.68?'idle-cube':'idle-juggle';
+const routine=createRoutine(petCatalog,window.localStorage);
+const {id}=routine;
+let autonomous=false;
+const alternate={working:id(112),thinking:id(80)};
+const buffer=document.createElement?.('video');
+function discover(){
+ try{localStorage.setItem('pet.seen.'+action,'1');}catch{}
 }
 const clickPool=['click-happy','click-shy','click-tickle','click-wave'];
 video.muted=true;video.playsInline=true;
-function play(name){action=name;const playing=name;video.src='../assets/pet/'+name+'.webm';video.loop=!interacting&&!confirmedIdle;video.play().catch(err=>{if(action!==playing||err.name==='AbortError')return;playError='动画播放失败，可点击角色重试，右键查看状态';if(lastState)render(lastState);});}
+function failed(){
+ stopWalk();
+ playError='动画播放失败：'+action;
+ document.querySelector('#connection').textContent=playError;
+ if(action!=='idle'){interacting=false;play('idle');}
+}
+function play(name,free=false){
+ autonomous=free;action=name;
+ video.src='../assets/pet/'+name+'.webm';
+ video.loop=false;
+ video.play().catch(err=>{if(action===name&&err.name!=='AbortError')failed();});
+ const follow=routine.chain.get(name);
+ if(buffer&&follow){buffer.preload='auto';buffer.src='../assets/pet/'+follow+'.webm';}
+}
 function stopWalk(){const hadWalk=walk||walkPending;walkEpoch++;walkPending=false;if(walkFrame!==null)cancelAnimationFrame(walkFrame);walkFrame=null;if(hadWalk)window.pet.command('walk-stop');walk=null;}
 function restore(){interacting=false;stopWalk();action='';if(lastState)render(lastState);}
 function driveWalk(){
@@ -34,20 +43,26 @@ video.onended=async()=>{
  if(interacting){restore();return;}
  if(walk)window.pet.command('walk-step',{id:walk.id,progress:1});
  stopWalk();
- if(!confirmedIdle)return;
+ if(!confirmedIdle){
+  const base=lastState?.action;
+  if(lastState?.editing)video.play().catch(()=>{});else if(alternate[base])play(action===base?alternate[base]:base);
+  else video.play().catch(()=>{});
+  return;
+ }
  if(lastState.enabled===false||opened||drag||lastState.settingsOpen){play('idle');return;}
- const choice=companionStep(action,new Date().getHours(),lastState.musicPlaying,Math.random());
+ const choice=routine.next(action,new Date(),lastState.musicPlaying);
  if(choice==='idle-walk'&&lastState.roaming!==false){
   const generation=walkEpoch;walkPending=true;
   const plan=await window.pet.command('walk-plan',{direction:Math.random()<.5?-1:1}).catch(()=>null);
   if(generation!==walkEpoch)return;walkPending=false;
-  if(plan){walk={...plan,size:lastState.size||462};video.style.scale=plan.direction===1?'-1 1':'1 1';play('idle-walk');return;}
+  if(plan){walk={...plan,size:lastState.size||462};video.style.scale=plan.direction===1?'-1 1':'1 1';play('idle-walk',true);return;}
  }
- play(choice==='idle-walk'?'idle-cube':choice);
- if(choice==='idle-swing'&&lastState.musicPlaying)showSpark('♫');
+ play(choice==='idle-walk'?'idle-cube':choice,true);
+ if(routine.music.includes(choice)&&lastState.musicPlaying)showSpark('♫');
 };
-video.onloadedmetadata=video.onplaying=()=>{if(walk&&walkFrame===null)walkFrame=requestAnimationFrame(driveWalk);};
-video.onerror=()=>{stopWalk();playError='动画加载失败（'+(video.error?.code||'未知')+'）';document.querySelector('#connection').textContent=playError;};
+video.onloadedmetadata=()=>{if(walk&&walkFrame===null)walkFrame=requestAnimationFrame(driveWalk);};
+video.onplaying=()=>{discover();video.onloadedmetadata();};
+video.onerror=failed;
 const statuses={waiting:'等待批准',working:'执行工具',thinking:'正在响应',result:'整理结果',idle:'空闲'};
 function expand(value){opened=value;card.hidden=!value;window.pet.command('expand',value);}
 document.querySelector('#dismiss').onclick=()=>expand(false);
@@ -60,10 +75,13 @@ function render(s){
  document.documentElement.style.setProperty('--pet-size',(s.size||462)+'px');
  document.querySelector('#top').checked=s.top!==false;
  if(typeof s.expanded==='boolean'){opened=s.expanded;card.hidden=!opened;}
- const next=['idle','thinking','working','result','waiting','success','error'].includes(s.action)?s.action:'idle';
+ const next=s.editing&&s.action==='working'?id(13):['idle','thinking','working','result','waiting','success','error'].includes(s.action)?s.action:'idle';
  if((walk||walkPending)&&(!confirmedIdle||s.roaming===false||s.enabled===false||s.settingsOpen||opened||(walk&&walk.size!==(s.size||462)))){stopWalk();action='';}
- if(!interacting&&next!==action&&!(confirmedIdle&&(idlePool.includes(action)||walk)))play(next);
- video.loop=!interacting&&!confirmedIdle;
+ if(!interacting&&next!==action&&alternate[next]!==action&&!(confirmedIdle&&autonomous)){
+  if(autonomous&&[id(90),id(91),id(18)].includes(action)&&alternate[next])showSpark('!');
+  play(next);
+ }
+ video.loop=false;
  const statusText=!s.connected?'连接中断':!s.complete?'状态待确认':s.waitingCount?`${s.waitingCount} 项待处理`:s.activeAgents?`${s.activeAgents} 个 Agent 工作中`:s.errorCount?`${s.errorCount} 项异常`:'空闲';
  document.querySelector('#connection').textContent=statusText+(s.notice?' · '+s.notice:'')+(playError?' · '+playError:'');
  const list=document.querySelector('#sessions');list.replaceChildren();
@@ -120,7 +138,7 @@ function toss(d,t){
   if(nx!==x||ny!==y)window.pet.command('move',{x:nx-x,y:ny-y});
   x=nx;y=ny;
   if(p<1)flight=requestAnimationFrame(step);
-  else {flight=null;react('click-shy','✦');}
+  else {flight=null;react(bounced?id(96):id(24),'✦');}
  }
  flight=requestAnimationFrame(step);
 }
@@ -137,7 +155,7 @@ pet.onpointermove=e=>{
  const x=e.screenX,y=e.screenY,t=e.timeStamp;
  if(!drag.moved){
   if(Math.hypot(x-drag.x,y-drag.y)<5)return;
-  taps=[];drag.moved=true;react('click-tickle','!');
+  taps=[];drag.moved=true;react(id(106),'!');
   pet.classList.add('lifted');
  }
  window.pet.command('move',{x:x-drag.x,y:y-drag.y});
@@ -152,7 +170,9 @@ pet.onpointerup=e=>{
  if(d.moved){toss(d,e.timeStamp);return;}
  taps=taps.filter(t=>e.timeStamp-t<1500);taps.push(e.timeStamp);
  if(taps.length===2)react('click-tickle','?');
+ else if(taps.length>=7)react(id(89),'!!');
  else if(taps.length>=4)react('click-angry','!!');
+ else if(action===id(91)||action===id(18))react(id(64),'!');
  else react(clickPool[Math.floor(Math.random()*clickPool.length)]);
 };
 pet.onpointercancel=pet.onlostpointercapture=()=>{

@@ -113,7 +113,7 @@ class MusicService : Service() {
                     "sms" -> {
                         require(phone.matches(Regex("[0-9]{6,15}"))) { "请输入手机号码（中国大陆）" }
                         val result = api.call("/api/sms/captcha/sent", JSONObject().put("ctcode", "86").put("secrete", "music_middleuser_pclogin").put("cellphone", phone), true, false)
-                        require(result.optInt("code") == 200) { MusicLogin.failure(result.optInt("code")) }
+                        require(result.optInt("code") == 200) { MusicLogin.failure(result.optInt("code"), sending = true) }
                         smsSession = MusicLogin.merge(result.optString("sessionCookie"))
                         smsPhone = phone
                         smsUntil = SystemClock.elapsedRealtime() + 300000

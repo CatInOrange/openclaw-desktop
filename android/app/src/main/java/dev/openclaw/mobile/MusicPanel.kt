@@ -24,6 +24,7 @@ internal class MusicPanel(private val activity: Activity, toolbar: LinearLayout)
     private val play = ToolbarIcon.button(activity, ToolbarIcon.Kind.PLAY, "播放") { send("toggle"); if (!MusicService.state.authenticated) show() }
     private val heart = ToolbarIcon.button(activity, ToolbarIcon.Kind.HEART, "喜欢当前歌曲") { send("like") }
     private var dialog: AlertDialog? = null
+    private var loginUi: ((MusicService.State) -> Unit)? = null
     private var panelStatus: TextView? = null
     private var qr: ImageView? = null
     private var qrValue = ""
@@ -47,7 +48,9 @@ internal class MusicPanel(private val activity: Activity, toolbar: LinearLayout)
         heart.setImageDrawable(ToolbarIcon(activity, ToolbarIcon.Kind.HEART, state.liked))
         heart.contentDescription = if (state.liked) "取消喜欢当前歌曲" else "喜欢当前歌曲"
         heart.isEnabled = state.id != 0L && !state.busy; heart.alpha = if (heart.isEnabled) 1f else 0.4f
-        panelStatus?.text = "${state.title}${if (state.artist.isNotEmpty()) " · ${state.artist}" else ""}\n${state.message}"
+        loginUi?.invoke(state)
+        val account = if (state.authenticated) "已登录 · ${state.nickname.ifBlank { "网易云音乐" }}\n" else ""
+        panelStatus?.text = "${account}${state.title}${if (state.artist.isNotEmpty()) " · ${state.artist}" else ""}\n${state.message}"
         if (state.qr != qrValue) {
             qrValue = state.qr
             bitmap = if (qrValue.isEmpty()) null else runCatching {
@@ -65,9 +68,11 @@ internal class MusicPanel(private val activity: Activity, toolbar: LinearLayout)
         val body = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 8, 24, 8) }
         panelStatus = TextView(activity).apply { textSize = 16f }; body.addView(panelStatus)
         body.addView(TextView(activity).apply { text = "网易云心动模式 · 后台和锁屏继续播放\n通知栏可停止；从最近任务划掉本应用会停止。\n登录不会自动播放。"; textSize = 12f })
-        qr = ImageView(activity).apply { contentDescription = "网易云登录二维码"; adjustViewBounds = true }; body.addView(qr, LinearLayout.LayoutParams(-1, dp(220)))
-        body.addView(Button(activity).apply { text = "获取 / 刷新登录二维码"; setOnClickListener { send("login") } })
-        body.addView(Button(activity).apply { text = "分享二维码（可保存后在网易云扫一扫相册中尝试）"; textSize = 12f; setOnClickListener {
+        val form = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(form)
+        qr = ImageView(activity).apply { contentDescription = "网易云登录二维码"; adjustViewBounds = true }; form.addView(qr, LinearLayout.LayoutParams(-1, dp(220)))
+        form.addView(Button(activity).apply { text = "获取 / 刷新登录二维码"; setOnClickListener { send("login") } })
+        form.addView(Button(activity).apply { text = "分享二维码（可保存后在网易云扫一扫相册中尝试）"; textSize = 12f; setOnClickListener {
             val current = bitmap ?: return@setOnClickListener
             runCatching {
                 val directory = File(activity.cacheDir, "music-share").apply { mkdirs() }
@@ -78,20 +83,38 @@ internal class MusicPanel(private val activity: Activity, toolbar: LinearLayout)
                 activity.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "分享登录二维码"))
             }.onFailure { Toast.makeText(activity, "无法分享二维码", Toast.LENGTH_SHORT).show() }
         } })
-        body.addView(TextView(activity).apply { text = "单机登录：短信验证码（+86 中国大陆）"; textSize = 13f })
+        form.addView(TextView(activity).apply { text = "单机登录：短信验证码（+86 中国大陆）"; textSize = 13f })
         val phone = EditText(activity).apply { hint = "手机号"; inputType = InputType.TYPE_CLASS_PHONE; setSingleLine() }
-        val code = EditText(activity).apply { hint = "短信验证码"; inputType = InputType.TYPE_CLASS_NUMBER; setSingleLine(); importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO }
-        body.addView(phone); body.addView(code)
-        body.addView(Button(activity).apply { text = "发送验证码"; setOnClickListener {
+        val code = EditText(activity).apply { hint = "短信验证码"; isSaveEnabled = false; inputType = InputType.TYPE_CLASS_NUMBER; setSingleLine(); importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO }
+        form.addView(phone); form.addView(code)
+        form.addView(Button(activity).apply { text = "发送验证码"; setOnClickListener {
             if (!phone.text.toString().matches(Regex("[0-9]{6,15}"))) { phone.error = "请填写手机号"; return@setOnClickListener }
             send("sms", phone.text.toString()); isEnabled = false; text = "60 秒后可重发"
             handler.postDelayed({ isEnabled = true; text = "发送验证码" }, 60000)
         } })
-        body.addView(Button(activity).apply { text = "验证码登录"; setOnClickListener { send("smsLogin", phone.text.toString(), code.text.toString()); code.text.clear() } })
+        val status = TextView(activity).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        form.addView(status)
+        val submit = Button(activity).apply {
+            text = "验证码登录"
+            setOnClickListener {
+                isEnabled = false
+                text = "正在验证…"
+                status.text = text
+                send("smsLogin", phone.text.toString().trim(), code.text.toString().trim())
+            }
+        }
+        form.addView(submit)
+        loginUi = { state ->
+            form.visibility = if (state.authenticated) View.GONE else View.VISIBLE
+            if (state.authenticated) code.text.clear()
+            status.text = state.message
+            submit.isEnabled = !state.busy
+            submit.text = if (state.busy) "处理中…" else "验证码登录"
+        }
         body.addView(Button(activity).apply { text = "退出网易云登录"; setOnClickListener { send("logout") } })
         body.addView(Button(activity).apply { text = "停止音乐"; setOnClickListener { send("stop") } })
         dialog = AlertDialog.Builder(activity).setTitle("心动音乐").setView(ScrollView(activity).apply { addView(body) }).setPositiveButton("收起", null).create().apply {
-            setOnDismissListener { panelStatus = null; qr = null; dialog = null }
+            setOnDismissListener { loginUi = null; panelStatus = null; qr = null; dialog = null }
             window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             show(); window?.setGravity(Gravity.BOTTOM)
         }

@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
 class MusicService : Service() {
     data class State(val title: String = "心动音乐", val artist: String = "", val id: Long = 0, val playing: Boolean = false,
         val busy: Boolean = false, val liked: Boolean = false, val authenticated: Boolean = false,
-        val message: String = "点击播放，开启心动模式", val qr: String = "")
+        val message: String = "点击播放，开启心动模式", val qr: String = "", val nickname: String = "")
     companion object {
         @Volatile var state = State(); private set
         val listeners = CopyOnWriteArraySet<(State) -> Unit>()
@@ -38,6 +38,7 @@ class MusicService : Service() {
     @Volatile private var generation = 0L
     private var loginGeneration = 0L
     @Volatile private var failures = 0
+    private var playlistReady = false
     private var authenticated = false
     private var playlist = 0L
     private val seeds = mutableListOf<Long>()
@@ -86,6 +87,11 @@ class MusicService : Service() {
         worker.execute {
             if (!alive || (action in listOf("toggle", "play", "next") && epoch != pauseEpoch)) return@execute
             emit { current -> current.copy(busy = true) }
+            if (action == "sms" || action == "smsLogin") {
+                if (authenticated) { emit { it.copy(busy = false) }; return@execute }
+                loginGeneration++
+                emit { it.copy(qr = "", message = if (action == "sms") "正在发送验证码…" else "正在验证…") }
+            }
             try {
                 when (action) {
                     "state" -> Unit
@@ -101,7 +107,7 @@ class MusicService : Service() {
                     "smsLogin" -> {
                         require(phone.matches(Regex("[0-9]{6,15}")) && code.matches(Regex("[0-9]{4,8}"))) { "请填写手机号和短信验证码" }
                         val result = api.call("/api/w/login/cellphone", JSONObject().put("type", "1").put("https", "true").put("phone", phone).put("countrycode", "86").put("captcha", code).put("remember", "true").put("secureCaptcha", ""), true, false)
-                        require(result.optInt("code") == 200) { "登录未成功，请检查验证码；遇到风控可改用二维码" }
+                        require(result.optInt("code") == 200) { "短信验证未通过（返回码 ${result.optInt("code")}），请检查验证码或改用扫码" }
                         acceptLogin(result)
                     }
                     "like" -> {
@@ -113,7 +119,7 @@ class MusicService : Service() {
                         if (state.id == target) emit { current -> current.copy(liked = value, message = "") }
                     }
                     "toggle", "play", "next" -> {
-                        if (!authenticated && !authenticate()) { login(); return@execute }
+                        if (!playlistReady && !authenticate()) { login(); return@execute }
                         if (action == "toggle" && state.playing) pause()
                         else if (action != "next" && state.id != 0L && ready) resume(epoch)
                         else { failures = 0; next() }
@@ -129,7 +135,7 @@ class MusicService : Service() {
         }
     }
     private fun resetSession() {
-        loginGeneration++; generation++; pauseEpoch++; authenticated = false; api.cookie = ""; vault.clear()
+        loginGeneration++; generation++; pauseEpoch++; authenticated = false; playlistReady = false; api.cookie = ""; vault.clear()
         queue.clear(); liked.clear(); seeds.clear(); ready = false
         emit { current -> State() }
         main.post { player?.release(); player = null; audio.abandonAudioFocusRequest(focus); stopForeground(STOP_FOREGROUND_REMOVE) }
@@ -140,6 +146,22 @@ class MusicService : Service() {
         val account = request("/api/w/nuser/account/get", web = true)
         val uid = account.optJSONObject("profile")?.optLong("userId") ?: 0
         if (uid == 0L) { api.cookie = ""; vault.clear(); return false }
+        authenticated = true
+        playlistReady = false
+        val nickname = account.optJSONObject("profile")?.optString("nickname").orEmpty()
+        val saved = runCatching { vault.save(api.cookie) }.getOrDefault(false)
+        emit { it.copy(authenticated = true, nickname = nickname, qr = "", message = "已登录，正在同步红心歌单…") }
+        try {
+            loadPlaylist(uid)
+            playlistReady = true
+        } catch (e: Exception) {
+            if (api.cookie.isEmpty()) throw e
+            error("已登录，红心歌单同步失败，请确认已收藏歌曲后点播放重试")
+        }
+        emit { it.copy(message = if (saved) "登录成功，点击播放开启心动模式" else "加密保存失败，仅本次登录有效") }
+        return true
+    }
+    private fun loadPlaylist(uid: Long) {
         val lists = request("/api/user/playlist", JSONObject().put("uid", uid).put("limit", 100).put("offset", 0).put("includeVideo", true), true).optJSONArray("playlist") ?: JSONArray()
         val list = (0 until lists.length()).map { lists.getJSONObject(it) }.find { it.optInt("specialType") == 5 && it.optJSONObject("creator")?.optLong("userId") == uid }
             ?: error("没有找到红心歌单，请先在网易云喜欢几首歌曲")
@@ -150,7 +172,6 @@ class MusicService : Service() {
         val likes = request("/api/song/like/get", JSONObject().put("uid", uid))
         check(likes.optInt("code") == 200 && likes.optJSONArray("ids") != null) { "读取红心状态失败，请重试" }
         liked.clear(); likes.getJSONArray("ids").let { for (i in 0 until it.length()) liked.add(it.getLong(i)) }
-        authenticated = true; emit { current -> current.copy(authenticated = true, qr = "", message = "已连接网易云 · 心动模式") }; return true
     }
     private fun acceptLogin(result: JSONObject) {
         if (!alive) return
@@ -158,8 +179,6 @@ class MusicService : Service() {
         check(cookie.contains("MUSIC_U=")) { "登录未返回会话，请重新登录" }
         api.cookie = cookie; loginGeneration++
         check(authenticate()) { "登录会话无效，请重试" }
-        val saved = vault.save(cookie)
-        emit { current -> current.copy(qr = "", message = if (saved) "登录成功，点击播放开启心动模式" else "登录成功；加密保存失败，仅本次会话有效") }
     }
     private fun login() {
         val token = ++loginGeneration
@@ -178,7 +197,10 @@ class MusicService : Service() {
                 }
                 if (System.currentTimeMillis() < deadline) worker.schedule({ poll() }, 2500, TimeUnit.MILLISECONDS)
                 else emit { current -> current.copy(qr = "", message = "二维码已过期，请刷新") }
-            } catch (_: Exception) { emit { current -> current.copy(message = "登录检查失败，请刷新二维码") } }
+            } catch (_: Exception) {
+                if (api.cookie.isEmpty() && authenticated) resetSession()
+                emit { it.copy(message = if (authenticated) "已登录，歌单同步失败，点播放重试" else "登录检查失败，请刷新二维码") }
+            }
         }
         worker.schedule({ poll() }, 2500, TimeUnit.MILLISECONDS)
     }

@@ -8,6 +8,23 @@ function installPetObserver({initiallyActive = true} = {}) {
   let active = initiallyActive;
   if (window.__ocPetObserver) return;
   const events = [], pending = new Map(), subscriptions = new Map();
+  let bridge=false, exchanging=false, nextExchange=0, batch={}, batchKey='';
+  function exchange(options){
+    if(!ready||!active||!bridge||!options?.enabled){batch={};return;}
+    const current=document.querySelector('openclaw-app')?.sessionKey;
+    if(current!==batchKey){batch={};batchKey=current;}
+    if(options.share&&current){
+      for(const k of ['pat','poke','toss','music'])if(options.counts?.[k])batch[k]=(batch[k]||0)+options.counts[k];
+    }else batch={};
+    if(exchanging||Date.now()<nextExchange)return;
+    exchanging=true;nextExchange=Date.now()+1500;
+    const generation=epoch;
+    const payload=Object.keys(batch).length?{sessionKey:current,counts:batch}:{};
+    batch={};
+    request('desktopPet.exchange',payload).then(r=>{
+      if(generation===epoch&&r?.expression)push({type:'expression',value:r.expression});
+    }).catch(()=>{nextExchange=Date.now()+60000;}).finally(()=>{exchanging=false;});
+  }
   const Native = window.WebSocket;
   let socket = null, serial = 0, ready = false, reading = false, dirty = false;
   let readAgain = false, epoch = 0;
@@ -146,7 +163,7 @@ function installPetObserver({initiallyActive = true} = {}) {
           if (m.ok) p.resolve(m.payload); else p.reject(new Error('rpc failed'));
           return;
         }
-        if (m.type === 'res' && m.ok && m.payload?.type === 'hello-ok') void connected(this);
+        if (m.type === 'res' && m.ok && m.payload?.type === 'hello-ok') {bridge=m.payload.features?.methods?.includes('desktopPet.exchange');void connected(this);}
         if (socket === this && ready && active && m.type === 'event') event(m.event, m.payload);
       });
       this.addEventListener('close', () => { if (socket === this) disconnect(); });
@@ -156,7 +173,7 @@ function installPetObserver({initiallyActive = true} = {}) {
   const timer = setInterval(() => { if (ready) void refresh(); }, 15000);
   const fastTimer = setInterval(() => { if (ready && dirty) void refresh(); }, 500);
   Object.defineProperty(window, '__ocPetObserver', {configurable: true, value: {
-    drain: () => events.splice(0),
+    drain: options => {exchange(options);return events.splice(0); },
     setActive: value => {
       if (active === Boolean(value)) return;
       active = Boolean(value); epoch++;
@@ -176,7 +193,7 @@ function installPetObserver({initiallyActive = true} = {}) {
   }});
 }
 
-function watchPetGateway(wc, onEvent, {isTrusted = () => true} = {}) {
+function watchPetGateway(wc, onEvent, {bridgeOptions = () => null, isTrusted = () => true} = {}) {
   let stopped = false, scriptId, attached = false, pollBusy = false;
   const code = `(${installPetObserver.toString()})()`;
   const emit = e => { if (!stopped) onEvent(e); };
@@ -204,7 +221,7 @@ function watchPetGateway(wc, onEvent, {isTrusted = () => true} = {}) {
     if (stopped || pollBusy || !attached || !trusted()) return;
     pollBusy = true;
     try {
-      const r = await wc.debugger.sendCommand('Runtime.evaluate', {expression: 'window.__ocPetObserver ? window.__ocPetObserver.drain() : []', returnByValue: true});
+      const r = await wc.debugger.sendCommand('Runtime.evaluate', {expression: 'window.__ocPetObserver ? window.__ocPetObserver.drain('+JSON.stringify(bridgeOptions())+') : []', returnByValue: true});
       for (const e of r.result?.value || []) if (e && typeof e.type === 'string') emit(e);
     } catch { offline(); }
     finally { pollBusy = false; }

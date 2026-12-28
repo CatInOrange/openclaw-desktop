@@ -5,14 +5,14 @@ const vm=require('node:vm');
 const fs=require('node:fs');
 const path=require('node:path');
 test('pet renderer initializes with the immutable preload bridge and plays idle without a Gateway',async()=>{
- const elements=new Map();let receive,plays=0;const commands=[];let frame;
+ const elements=new Map();let express,receive,plays=0;const commands=[];let frame;
  const get=key=>{
-  if(!elements.has(key))elements.set(key,{style:{setProperty(){}},classList:{toggle(){},remove(){},add(){}},getContext:()=>({}),play:()=>{plays++;return Promise.resolve();},replaceChildren(){},append(){},setPointerCapture(){},hasPointerCapture(){return false;}});
+  if(!elements.has(key))elements.set(key,{setAttribute(){},style:{setProperty(){}},classList:{toggle(){},remove(){},add(){}},getContext:()=>({}),play:()=>{plays++;return Promise.resolve();},replaceChildren(){},append(){},setPointerCapture(){},hasPointerCapture(){return false;}});
   return elements.get(key);
  };
- const context=vm.createContext({document:{querySelector:get,getElementById:id=>get('#'+id),documentElement:get('html'),addEventListener(){}},console,requestAnimationFrame:fn=>{frame=fn;return 1;},cancelAnimationFrame:()=>{frame=null;}});
+ const context=vm.createContext({setTimeout:()=>1,clearTimeout(){},document:{querySelector:get,getElementById:id=>get('#'+id),documentElement:get('html'),addEventListener(){}},console,requestAnimationFrame:fn=>{frame=fn;return 1;},cancelAnimationFrame:()=>{frame=null;}});
  // Electron contextBridge exposes an immutable own property on the global.
- const bridge={command:(...args)=>{commands.push(args);return Promise.resolve(args[0]==='walk-plan'?{id:1,startX:500,targetX:400,y:300,direction:-1,leadSec:2,tailSec:2}:undefined);},onState:fn=>{receive=fn;}};
+ const bridge={onExpression:f=>express=f,command:(...args)=>{commands.push(args);return Promise.resolve(args[0]==='walk-plan'?{id:1,startX:500,targetX:400,y:300,direction:-1,leadSec:2,tailSec:2}:undefined);},onState:fn=>{receive=fn;}};
  Object.defineProperty(context,'pet',{value:bridge,writable:false,configurable:false});
  context.window=context;
  for(const file of ['pet-catalog.js','pet-routine.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../src',file),'utf8'),context);
@@ -79,4 +79,8 @@ test('pet renderer initializes with the immutable preload bridge and plays idle 
  down(700);pet.onpointermove({screenX:110,screenY:10,timeStamp:740});
  pet.onpointerup({pointerId:1,timeStamp:940});
  assert.match(get('video').src,/working/);
+ receive({allowExpression:true,action:"idle",connected:true,complete:true,sessions:[]});
+ express({action:"wave",name:"Agent",sessionKey:"agent:a:main",bubble:"<hello>"});
+ assert.equal(get("#bubble span").textContent,"<hello>");get("#bubble").onclick();
+ assert.deepEqual(commands.at(-1),["open","agent:a:main"]);
 });

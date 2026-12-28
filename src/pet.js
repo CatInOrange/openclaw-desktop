@@ -69,9 +69,11 @@ document.querySelector('#dismiss').onclick=()=>expand(false);
 for(const name of ['smaller','bigger','hide'])document.getElementById(name).onclick=()=>window.pet.command(name);
 document.querySelector('#top').onchange=e=>window.pet.command('top',e.target.checked);
 function render(s){
+ const previous=lastState;
  if(flight!==null&&(s.enabled===false||s.roaming===false||s.settingsOpen||s.expanded))cancelFlight();
  if(lastState&&s.heartSerial>lastState.heartSerial&&s.enabled!==false&&!s.expanded)showSpark('♥');
  lastState=s;confirmedIdle=s.action==='idle'&&s.connected&&s.complete;
+ if(s.allowExpression===false&&expressionClip)dismissExpression();
  document.documentElement.style.setProperty('--pet-size',(s.size||462)+'px');
  document.querySelector('#top').checked=s.top!==false;
  if(typeof s.expanded==='boolean'){opened=s.expanded;card.hidden=!opened;}
@@ -82,6 +84,9 @@ function render(s){
   play(next);
  }
  video.loop=false;
+ if(!interacting&&s.waitingCount&&!previous?.waitingCount)showSpark('?');
+ if(!interacting&&s.activeAgents>1&&!(previous?.activeAgents>1))showSpark('!!');
+ if(!interacting&&s.action==='success'&&previous?.action!=='success')showSpark('✦');
  const statusText=!s.connected?'连接中断':!s.complete?'状态待确认':s.waitingCount?`${s.waitingCount} 项待处理`:s.activeAgents?`${s.activeAgents} 个 Agent 工作中`:s.errorCount?`${s.errorCount} 项异常`:'空闲';
  document.querySelector('#connection').textContent=statusText+(s.notice?' · '+s.notice:'')+(playError?' · '+playError:'');
  const list=document.querySelector('#sessions');list.replaceChildren();
@@ -89,6 +94,30 @@ function render(s){
 }
 const pet=document.querySelector('#pet');
 let strokes=null, lastPat=-Infinity, taps=[], flight=null;
+const bubble=document.querySelector('#bubble');
+let expiry,expressionClip;
+function dismissExpression(){
+ bubble.hidden=true;
+ if(expressionClip&&action===expressionClip&&!drag&&flight===null){expressionClip=null;restore();}
+ expressionClip=null;
+}
+window.pet.onExpression?.(x=>{
+ const clips={happy:84,shy:83,angry:81,confused:2,celebrate:59,sleep:91,wave:82,surprise:104,sad:55,dance:26,think:80};
+ if(!lastState?.allowExpression||!Object.hasOwn(clips,x.action)||opened||drag||flight!==null)return;
+ clearTimeout(expiry);dismissExpression();
+ const effects={heart:'♥',spark:'✦',sweat:'◢',question:'?',confetti:'✧',sleep:'Zz',music:'♫',none:''};
+ const fx=Object.hasOwn(effects,x.effect)?x.effect:({happy:'heart',shy:'heart',celebrate:'confetti',sleep:'sleep',dance:'music',confused:'question',sad:'sweat'}[x.action]||'spark');
+ expressionClip=id(clips[x.action]);react(expressionClip,effects[fx]);
+ document.querySelector('#spark').setAttribute('data-fx',fx);
+ if(typeof x.bubble==='string'&&x.bubble){
+  const badge=document.querySelector('#bubble i');badge.hidden=false;badge.textContent=Array.from(String(x.name||x.agentId||'A'))[0];
+  document.querySelector('#bubble strong').textContent=String(x.name||x.agentId||'Agent').slice(0,20);
+  document.querySelector('#bubble span').textContent=x.bubble.slice(0,60);
+  bubble.hidden=false;
+  bubble.onclick=()=>{dismissExpression();window.pet.command('open',x.sessionKey);};
+ }
+ expiry=setTimeout(dismissExpression,Math.min(9000,Math.max(2000,Number(x.duration)||5000)));
+});
 window.pet.onState(render);
 function react(clip,symbol){
  stopWalk();interacting=true;playError='';play(clip);
@@ -97,7 +126,7 @@ function react(clip,symbol){
 }
 function showSpark(symbol){
   const spark=document.querySelector('#spark');
-  spark.textContent=symbol;
+  spark.removeAttribute?.("data-fx");spark.textContent=symbol;
   spark.classList.remove('rise');void spark.offsetWidth;spark.classList.add('rise');
 }
 function stroke(e){
@@ -108,7 +137,7 @@ function stroke(e){
  const dir=Math.sign(x-strokes.x);
  if(dir!==strokes.dir)strokes.count++;
  strokes.dir=dir;strokes.x=x;
- if(strokes.count>=3){lastPat=t;strokes=null;taps=[];react('click-happy','♥');}
+ if(strokes.count>=3){window.pet.command("interaction","pat");lastPat=t;strokes=null;taps=[];react('click-happy','♥');}
 }
 function cancelFlight(){
  if(flight!==null){cancelAnimationFrame(flight);flight=null;restore();}
@@ -117,7 +146,7 @@ function toss(d,t){
  const first=d.samples[0],dt=Math.max(16,t-first.t);
  const vx=(d.x-first.x)/dt,vy=(d.y-first.y)/dt;
  if(opened||lastState?.settingsOpen||lastState?.enabled===false||lastState?.roaming===false||t-d.t>65||Math.hypot(vx,vy)<1.1){restore();return;}
- const distance=Math.max(-540,Math.min(540,vx*250));
+ window.pet.command("interaction","toss");const distance=Math.max(-540,Math.min(540,vx*250));
  // Work in display-relative DIPs, including monitors with negative origins.
  const area=window.screen;
  const left=area?area.availLeft-window.screenX:-Infinity;
@@ -168,7 +197,7 @@ pet.onpointerup=e=>{
  const d=drag;drag=null;pet.classList.remove('lifted');
  if(pet.hasPointerCapture(e.pointerId))pet.releasePointerCapture(e.pointerId);
  if(d.moved){toss(d,e.timeStamp);return;}
- taps=taps.filter(t=>e.timeStamp-t<1500);taps.push(e.timeStamp);
+ window.pet.command("interaction","poke");taps=taps.filter(t=>e.timeStamp-t<1500);taps.push(e.timeStamp);
  if(taps.length===2)react('click-tickle','?');
  else if(taps.length>=7)react(id(89),'!!');
  else if(taps.length>=4)react('click-angry','!!');
@@ -181,7 +210,7 @@ pet.onpointercancel=pet.onlostpointercapture=()=>{
 };
 // Sample the actual video alpha: empty pixels pass clicks to windows underneath.
 document.addEventListener('pointermove',e=>{
- let hit=opened||!!drag;
+ let hit=(!bubble.hidden&&bubble.contains(e.target))||opened||!!drag;
  if(!hit&&video.readyState>=2){try{const r=video.getBoundingClientRect(),w=Math.ceil(r.width),h=Math.ceil(r.height);if(canvas.width!==w)canvas.width=w;if(canvas.height!==h)canvas.height=h;ctx.clearRect(0,0,w,h);const scale=Math.min(w/video.videoWidth,h/video.videoHeight),vw=video.videoWidth*scale,vh=video.videoHeight*scale;ctx.drawImage(video,(w-vw)/2,(h-vh)/2,vw,vh);const x=Math.floor(e.clientX-r.left),y=Math.floor(e.clientY-r.top);hit=x>=0&&x<w&&y>=0&&y<h&&ctx.getImageData(video.style.scale==='-1 1'?w-1-x:x,y,1,1).data[3]>24;}catch{hit=true;}}
  if(hit&&!drag)stroke(e);else strokes=null;
  window.pet.command('hit',hit);

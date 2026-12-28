@@ -6,3 +6,8 @@
 @keyframes pet-rise{0%{opacity:0;transform:scale(.3)}25%{opacity:1;transform:translateY(-35%) scale(1.2)}100%{opacity:0;transform:translateY(-115%) rotate(15deg)}}
 .lifted video{transform-origin:50% 18%;animation:sway .55s ease-in-out infinite alternate}
 @keyframes sway{from{transform:rotate(-6deg) scale(.9)}to{transform:rotate(6deg) scale(.9)}}
+#bubble{position:absolute;z-index:3;right:2%;bottom:calc(var(--pet-size)*.33);max-width:94%;width:max-content;max-height:calc(var(--pet-size)*.22);overflow:auto;padding:5px 10px;border:1px solid #badfff88;background:#142034f5;box-shadow:0 3px 10px #0a122b55;border-radius:13px 13px 13px 3px;text-align:left;font:clamp(10px,calc(var(--pet-size)*.032),15px)/1.35 system-ui;overflow-wrap:anywhere}
+#bubble strong{color:#98e4da;margin-right:6px}#bubble:hover{background:#244057}
+#spark[data-fx=confetti],#spark[data-fx=heart]{text-shadow:-24px 9px #91e6da,18px -12px #ffcb68,32px 12px #a7b2ff}
+#spark[data-fx=sweat],#spark[data-fx=sleep]{color:#97e1ff}
+#bubble i:not([hidden]){display:inline-grid;place-items:center;border-radius:50%;width:1.55em;height:1.55em;font-style:normal;background:#34616b;margin-right:5px;color:#fff}

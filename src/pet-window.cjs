@@ -44,7 +44,10 @@ function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSess
   if(!settingsWin||event.sender!==settingsWin.webContents||event.senderFrame!==settingsWin.webContents.mainFrame||event.senderFrame.url!==settingsUrl)throw new Error('Untrusted sender');
   if(name==='initial')return settings();if(name==='update')return updateSettings(patch);if(name==='close')settingsWin.close();
  });
- function publish(){if(settingsWin&&!settingsWin.isDestroyed())settingsWin.webContents.send('pet:settings-state',settings());if(win&&!win.isDestroyed())win.webContents.send('pet:state',{...summarizePetState(state),musicPlaying,heartSerial,size,top:pref.top!==false,expanded,notice,roaming:pref.roaming!==false,enabled:pref.enabled!==false,settingsOpen:!!settingsWin});}
+ let counts={},quietUntil=0;
+ function enabled(){return pref.enabled!==false&&pref.expressions!==false&&Date.now()>=quietUntil;}
+ function count(k){if(enabled()&&pref.share&&['pat','poke','toss','music'].includes(k))counts[k]=Math.min(999,(counts[k]||0)+1);}
+ function publish(){if(settingsWin&&!settingsWin.isDestroyed())settingsWin.webContents.send('pet:settings-state',settings());if(win&&!win.isDestroyed())win.webContents.send('pet:state',{...summarizePetState(state),allowExpression:enabled(),musicPlaying,heartSerial,size,top:pref.top!==false,expanded,notice,roaming:pref.roaming!==false,enabled:pref.enabled!==false,settingsOpen:!!settingsWin});}
  function ensure(){
   if(win&&!win.isDestroyed())return;
   const area=screen.getPrimaryDisplay().workArea;const d=dimensions();
@@ -56,6 +59,9 @@ function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSess
   win.webContents.on('context-menu',()=>{
    win.setIgnoreMouseEvents(false);
    Menu.buildFromTemplate([
+    {label:'Agent 表情与气泡',type:'checkbox',checked:pref.expressions!==false,click:i=>{pref.expressions=i.checked;save();publish();}},
+    {label:'分享互动统计到当前会话',type:'checkbox',checked:!!pref.share,click:i=>{pref.share=i.checked;counts={};save();}},
+    {label:quietUntil>Date.now()?'恢复 Agent 表情':'免打扰一小时',click:()=>{quietUntil=quietUntil>Date.now()?0:Date.now()+3600000;publish();}},
     {label:'动作图鉴…',click:openGallery},
     {label:'桌宠设置…',click:openSettings},
     {label:'OpenClaw 工作状态',click:()=>{expanded=true;resize();publish();}},
@@ -74,6 +80,7 @@ function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSess
  ipcMain.handle('pet:command',(event,name,value)=>{
   if(!win||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame||event.senderFrame.url!==url)throw new Error('Untrusted sender');
   if(name==='initial')publish();
+  else if(name==='interaction')count(value);
   else if(name==='hit'&&typeof value==='boolean')win.setIgnoreMouseEvents(!value,{forward:true});
   else if(name==='expand'){expanded=!!value;win.setIgnoreMouseEvents(false);resize();publish();}
   else if(name==='walk-plan'){
@@ -95,9 +102,18 @@ function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSess
  });
  ensure();const tick=setInterval(publish,1000);tick.unref();
  return {openSettings,music(playing,heart){
+  if(playing&&!musicPlaying)count("music");
   musicPlaying=playing;
   if(heart&&pref.enabled!==false)heartSerial++;
   publish();
- },event(e){if(e.type==='notice')notice=String(e.message||'');else {if(e.type==='connection')notice='';applyPetEvent(state,e);}if(!canWalk())walkPlan=null;publish();},show(){ensure();pref.enabled=true;win.showInactive();save();},stop(){stopped=true;if(gallery&&!gallery.isDestroyed())gallery.destroy();clearInterval(tick);clearTimeout(timer);persist();ipcMain.removeHandler('pet:command');ipcMain.removeHandler('pet:settings');if(settingsWin&&!settingsWin.isDestroyed())settingsWin.destroy();if(win&&!win.isDestroyed())win.destroy();}};
+ },bridgeOptions(){
+   const result={enabled:enabled(),share:!!pref.share,counts};counts={};return result;
+ },event(e){
+  if(e.type==='expression'){
+   const x=e.value;
+   if(!enabled()||!x||!win||win.isDestroyed()||!summarizePetState(state).sessions.some(s=>s.sessionKey===x.sessionKey))return;
+   win.webContents.send('pet:expression',x);return;
+  }
+  if(e.type==='notice')notice=String(e.message||'');else {if(e.type==='connection')notice='';applyPetEvent(state,e);}if(!canWalk())walkPlan=null;publish();},show(){ensure();pref.enabled=true;win.showInactive();save();},stop(){stopped=true;if(gallery&&!gallery.isDestroyed())gallery.destroy();clearInterval(tick);clearTimeout(timer);persist();ipcMain.removeHandler('pet:command');ipcMain.removeHandler('pet:settings');if(settingsWin&&!settingsWin.isDestroyed())settingsWin.destroy();if(win&&!win.isDestroyed())win.destroy();}};
 }
 module.exports={createPetWindow};

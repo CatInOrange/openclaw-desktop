@@ -1,0 +1,20 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+test('bridge binds identity, limits reactions, isolates and expires summaries',async t=>{
+ let tool,rpc,hook;
+ const plugin=(await import('../pet-bridge/index.js')).default;
+ plugin.register({registerTool:f=>tool=f,registerGatewayMethod:(n,f,o)=>{assert.equal(o.scope,'operator.admin');rpc=f},on:(n,f)=>hook=f});
+ const ctx={sessionKey:'agent:a:main',agentId:'a'};
+ const exchange=params=>{let value;rpc({params,respond:(_,r)=>value=r});return value.expression};
+ const express=p=>tool(ctx).execute('id',p);
+ assert.equal((await express({action:'invalid'})).details.queued,false);
+ await express({action:'wave',agentId:'b',bubble:'hi'});
+ assert.equal((await express({action:'wave'})).details.queued,false);
+ assert.equal(exchange({...ctx,counts:{pat:2,poke:'bad'}}).agentId,'a');
+ assert.equal(exchange({}),null);
+ assert.equal(hook({},{sessionKey:'agent:b:main'}),undefined);
+ assert.match(hook({},ctx).prependContext,/摸头 2，戳 0/);
+ assert.equal(hook({},ctx),undefined);
+ exchange({...ctx,counts:{toss:3}});
+ const now=Date.now();t.mock.method(Date,'now',()=>now+601000);
+ assert.equal(hook({},ctx),undefined);
+});

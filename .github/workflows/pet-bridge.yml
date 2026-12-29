@@ -19,9 +19,9 @@ jobs:
           sed 's|./index.js|./dist/index.js|' pet-bridge/package.json > package/package.json
           cp pet-bridge/index.js package/dist/index.js
           node --check package/dist/index.js
-          tar czf desktop-pet-bridge-0.6.0.tgz package
+          tar czf desktop-pet-bridge-0.6.1.tgz package
           sha256sum *.tgz
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-pet-bridge
-          path: desktop-pet-bridge-0.6.0.tgz
+          path: desktop-pet-bridge-0.6.1.tgz

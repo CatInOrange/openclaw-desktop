@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const {installPetObserver} = require('../src/pet-observer.cjs');
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); };
-function harness(handler, initiallyActive = true) {
+function harness(handler, initiallyActive = true, app = null) {
   const intervals = [], requests = [];
   let clock = Date.now();
   class Socket {
@@ -18,11 +18,11 @@ function harness(handler, initiallyActive = true) {
     }
   }
   const window = {WebSocket: Socket};
-  const context = {window, Date: {now: () => clock}, setInterval: cb => {intervals.push(cb); return cb;}, clearInterval() {}, setTimeout, clearTimeout};
+  const context = {window, document: {querySelector: () => app}, Date: {now: () => clock}, setInterval: cb => {intervals.push(cb); return cb;}, clearInterval() {}, setTimeout, clearTimeout};
   vm.runInNewContext(`(${installPetObserver.toString()})({initiallyActive:${initiallyActive}})`, context);
   const socket = new window.WebSocket('ws://test');
-  socket.emit('message', {type: 'res', id: 'ui-connect', ok: true, payload: {type: 'hello-ok'}});
-  return {window, socket, requests, intervals, advance: ms => {clock += ms; intervals[0]();}, drain: () => JSON.parse(JSON.stringify(window.__ocPetObserver.drain())), stop: () => window.__ocPetObserver.stop()};
+  socket.emit('message', {type: 'res', id: 'ui-connect', ok: true, payload: {type: 'hello-ok', features: {methods: app ? ['desktopPet.exchange'] : []}}});
+  return {window, socket, requests, intervals, advance: ms => {clock += ms; intervals[0]();}, drain: options => JSON.parse(JSON.stringify(window.__ocPetObserver.drain(options))), stop: () => window.__ocPetObserver.stop()};
 }
 
 test('authenticated socket reads paginated roster, subscribes idle approvals, and maps structured tool/terminal events', async () => {
@@ -128,4 +128,38 @@ test('mobile default-off performs no roster RPC; enabling reuses socket and susp
  assert.ok(h.requests.some(r=>r.method==='sessions.messages.unsubscribe'));
  const count=h.requests.length;h.advance(16000);await flush();assert.equal(h.requests.length,count);
  h.window.__ocPetObserver.setActive(true);await flush();assert.ok(h.drain().some(e=>e.type==='snapshot'&&e.complete));h.stop();
+});
+
+test('shared bridge sends foreground and opt-in counts, ACKs once drained, never replays or crosses sessions', async () => {
+  for (const platform of ['android','windows']) {
+    const app = {sessionKey:'agent:a:main'};
+    const options = {deviceId:'9180cdd0-7664-448b-a0c5-a017db10f1d8', platform, active:true, enabled:true};
+    const requests = [];
+    let expression = {sessionKey:app.sessionKey,id:'first',until:Date.now()+20000};
+    const h = harness(req => {
+      if (req.method !== 'desktopPet.exchange') return {sessions:[]};
+      requests.push(req.params);
+      return {expression};
+    }, true, app);
+    await flush();
+    h.drain(options); await flush();
+    assert.deepEqual(requests[0], {sessionKey:app.sessionKey,deviceId:options.deviceId,platform,active:true});
+    const expressions = () => h.drain(options).filter(e=>e.type==='expression');
+    assert.equal(expressions()[0].value.id,'first');
+    h.advance(1600);h.drain({...options,share:true,counts:{pat:2,poke:-1}});await flush();
+    assert.equal(requests[1].ack,'first');assert.deepEqual(requests[1].counts,{pat:2});
+    assert.equal(expressions().length,0);
+    expression={...expression,id:'late'};
+    h.advance(1600);h.drain({...options,counts:{pat:2}});await flush();
+    assert.equal(requests[2].counts, undefined);
+    app.sessionKey='agent:b:main';
+    assert.equal(expressions().length,0);await flush();
+    assert.equal(requests[3].ack,undefined);
+    assert.equal(requests[3].sessionKey,app.sessionKey);
+    assert.equal(expressions().length,0);
+    expression={...expression,id:'expired',sessionKey:app.sessionKey,until:1};
+    h.advance(1600);h.drain(options);await flush();
+    assert.equal(expressions().length,0);
+    h.stop();
+  }
 });

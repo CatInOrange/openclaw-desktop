@@ -8,22 +8,53 @@ function installPetObserver({initiallyActive = true} = {}) {
   let active = initiallyActive;
   if (window.__ocPetObserver) return;
   const events = [], pending = new Map(), subscriptions = new Map();
-  let bridge=false, exchanging=false, nextExchange=0, batch={}, batchKey='';
-  function exchange(options){
-    if(!ready||!active||!bridge||!options?.enabled){batch={};return;}
-    const current=document.querySelector('openclaw-app')?.sessionKey;
-    if(current!==batchKey){batch={};batchKey=current;}
-    if(options.share&&current){
-      for(const k of ['pat','poke','toss','music'])if(options.counts?.[k])batch[k]=(batch[k]||0)+options.counts[k];
-    }else batch={};
-    if(exchanging||Date.now()<nextExchange)return;
-    exchanging=true;nextExchange=Date.now()+1500;
-    const generation=epoch;
-    const payload=Object.keys(batch).length?{sessionKey:current,counts:batch}:{};
-    batch={};
-    request('desktopPet.exchange',payload).then(r=>{
-      if(generation===epoch&&r?.expression)push({type:'expression',value:r.expression});
-    }).catch(()=>{nextExchange=Date.now()+60000;}).finally(()=>{exchanging=false;});
+  let bridge = false, exchanging = false, nextExchange = 0, batch = {}, channel = '', pendingExpression;
+  const delivered = new Map();
+  function exchange(options) {
+    const enabled = ready && active && bridge && options?.enabled && options.deviceId;
+    const current = enabled && document.querySelector('openclaw-app')?.sessionKey;
+    const sessionKey = typeof current === 'string' && /^agent:[^:]+:.+/.test(current) ? current : '';
+    const next = sessionKey && JSON.stringify([options.deviceId, sessionKey]);
+    const changed = next !== channel;
+    if (changed) {
+      channel = next; batch = {}; pendingExpression = null; nextExchange = 0;
+      if (options?.platform === 'windows') push({type: 'bridge-session', sessionKey});
+    }
+    if (!channel) return;
+    const now = Date.now();
+    for (const [key, entry] of delivered) if (entry.until <= now) delivered.delete(key);
+    // Only acknowledge on the drain that hands a still-current event to the host.
+    const x = pendingExpression;
+    pendingExpression = null;
+    if (x && x.until > now && x.sessionKey === sessionKey && typeof x.id === 'string' && x.id) {
+      let entry = delivered.get(channel);
+      if (!entry) delivered.set(channel, entry = {seen: new Set()});
+      entry.ack = x.id;
+      entry.until = now + 60000;
+      if (!entry.seen.has(x.id)) {
+        entry.seen.add(x.id);
+        push({type: 'expression', value: x});
+      }
+    }
+    if (!options.share) batch = {};
+    else if (!changed) {
+      // Samples spanning a session boundary cannot safely be attributed.
+      for (const k of ['pat','poke','toss','music']) {
+        const n = options.counts?.[k];
+        if (Number.isInteger(n) && n > 0) batch[k] = Math.min(999, (batch[k] || 0) + n);
+      }
+    }
+    if (exchanging || now < nextExchange) return;
+    exchanging = true; nextExchange = now + 1500;
+    const generation = epoch;
+    const payload = {deviceId: options.deviceId, platform: options.platform, active: options.active === true,
+      sessionKey, ack: delivered.get(channel)?.ack, ...(Object.keys(batch).length ? {counts: batch} : {})};
+    batch = {};
+    request('desktopPet.exchange', payload).then(r => {
+      if (generation === epoch && next === channel) pendingExpression = r?.expression;
+    }).catch(() => {
+      if (generation === epoch && next === channel) nextExchange = Date.now() + 60000;
+    }).finally(() => {exchanging = false;});
   }
   const Native = window.WebSocket;
   let socket = null, serial = 0, ready = false, reading = false, dirty = false;
@@ -142,7 +173,7 @@ function installPetObserver({initiallyActive = true} = {}) {
     finally { reading = false; if (ready && active && (dirty || readAgain)) { readAgain = false; setTimeout(() => void refresh(), 300); } }
   }
   function disconnect() {
-    epoch++; ready = false; subscriptions.clear(); approvals.clear(); approvalRevisions.clear();
+    epoch++; ready = false; channel = ''; batch = {}; pendingExpression = null; nextExchange = 0; subscriptions.clear(); approvals.clear(); approvalRevisions.clear();
     for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error('offline')); }
     pending.clear(); push({type: 'connection', connected: false});
   }
@@ -178,6 +209,7 @@ function installPetObserver({initiallyActive = true} = {}) {
       if (active === Boolean(value)) return;
       active = Boolean(value); epoch++;
       if (!active) {
+        channel = ""; batch = {}; pendingExpression = null;
         for (const entry of subscriptions.values()) {
           const p = entry.params;
           void request('sessions.messages.unsubscribe', {key:p.key, agentId:p.agentId, subscriptionId:p.subscriptionId}).catch(() => {});

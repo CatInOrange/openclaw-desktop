@@ -1,5 +1,6 @@
 'use strict';
 const path=require('node:path');
+const {randomUUID}=require('node:crypto');
 const {pathToFileURL}=require('node:url');
 const {planWalk,walkPosition}=require('./pet-motion.cjs');
 const {createPetState,applyPetEvent,summarizePetState}=require('./pet-state.cjs');
@@ -16,6 +17,7 @@ function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSess
  const settingsUrl=pathToFileURL(path.join(__dirname,'pet-settings.html')).href;
  const state=createPetState();let musicPlaying=false,heartSerial=0;let settingsWin,walkPlan,walkSerial=0;let win,expanded=false,timer,stopped=false,notice='';
  const pref=config.pet&&typeof config.pet==='object'?config.pet:{};config.pet=pref;
+ if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(pref.deviceId)){pref.deviceId=randomUUID();save();}
  // Migrate only the previous default; preserve explicitly resized pets.
  if(!pref.layoutVersion){if(!pref.size||pref.size===190)pref.size=462;pref.layoutVersion=2;}
  let size=Math.max(160,Math.min(720,Number(pref.size)||462));
@@ -44,10 +46,11 @@ function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSess
   if(!settingsWin||event.sender!==settingsWin.webContents||event.senderFrame!==settingsWin.webContents.mainFrame||event.senderFrame.url!==settingsUrl)throw new Error('Untrusted sender');
   if(name==='initial')return settings();if(name==='update')return updateSettings(patch);if(name==='close')settingsWin.close();
  });
- let counts={},quietUntil=0;
+ let counts={},quietUntil=0,bridgeSession='';
+ const delivered=new Map();
  function enabled(){return pref.enabled!==false&&pref.expressions!==false&&Date.now()>=quietUntil;}
  function count(k){if(enabled()&&pref.share&&['pat','poke','toss','music'].includes(k))counts[k]=Math.min(999,(counts[k]||0)+1);}
- function publish(){if(settingsWin&&!settingsWin.isDestroyed())settingsWin.webContents.send('pet:settings-state',settings());if(win&&!win.isDestroyed())win.webContents.send('pet:state',{...summarizePetState(state),allowExpression:enabled(),musicPlaying,heartSerial,size,top:pref.top!==false,expanded,notice,roaming:pref.roaming!==false,enabled:pref.enabled!==false,settingsOpen:!!settingsWin});}
+ function publish(){if(settingsWin&&!settingsWin.isDestroyed())settingsWin.webContents.send('pet:settings-state',settings());if(win&&!win.isDestroyed())win.webContents.send('pet:state',{...summarizePetState(state),allowExpression:enabled(),bridgeSession,musicPlaying,heartSerial,size,top:pref.top!==false,expanded,notice,roaming:pref.roaming!==false,enabled:pref.enabled!==false,settingsOpen:!!settingsWin});}
  function ensure(){
   if(win&&!win.isDestroyed())return;
   const area=screen.getPrimaryDisplay().workArea;const d=dimensions();
@@ -106,12 +109,17 @@ function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSess
   musicPlaying=playing;
   if(heart&&pref.enabled!==false)heartSerial++;
   publish();
- },bridgeOptions(){
-   const result={enabled:enabled(),share:!!pref.share,counts};counts={};return result;
+ },bridgeOptions(active=false){
+   const result={deviceId:pref.deviceId,platform:"windows",active,enabled:enabled(),share:!!pref.share,counts};counts={};return result;
  },event(e){
+  if(e.type==='connection'&&!e.connected){bridgeSession='';counts={};}
+  if(e.type==='bridge-session'){bridgeSession=e.sessionKey;counts={};publish();return;}
   if(e.type==='expression'){
    const x=e.value;
-   if(!enabled()||!x||!win||win.isDestroyed()||!summarizePetState(state).sessions.some(s=>s.sessionKey===x.sessionKey))return;
+   const now=Date.now();
+   for(const [id,until] of delivered)if(until<=now)delivered.delete(id);
+   if(!enabled()||!x?.id||!bridgeSession||x.sessionKey!==bridgeSession||!(x.until>now)||delivered.has(x.id)||!win||win.isDestroyed()||!summarizePetState(state).sessions.some(s=>s.sessionKey===x.sessionKey))return;
+   delivered.set(x.id,now+60000);
    win.webContents.send('pet:expression',x);return;
   }
   if(e.type==='notice')notice=String(e.message||'');else {if(e.type==='connection')notice='';applyPetEvent(state,e);}if(!canWalk())walkPlan=null;publish();},show(){ensure();pref.enabled=true;win.showInactive();save();},stop(){stopped=true;if(gallery&&!gallery.isDestroyed())gallery.destroy();clearInterval(tick);clearTimeout(timer);persist();ipcMain.removeHandler('pet:command');ipcMain.removeHandler('pet:settings');if(settingsWin&&!settingsWin.isDestroyed())settingsWin.destroy();if(win&&!win.isDestroyed())win.destroy();}};

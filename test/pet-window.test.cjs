@@ -79,3 +79,19 @@ test('walk IPC uses absolute planned positions, ignores stale ids and stops when
  h.pet.event({type:'snapshot',sessions:[{key:'agent:a:main',agentId:'a',hasActiveRun:true}],complete:true});
  h.command('walk-step',{id:plan.id,progress:1});assert.equal(h.win.getBounds().x,halfway);assert.equal(h.command('walk-plan',{direction:-1}),null);h.pet.stop();
 });
+
+test('Windows bridge persists device UUID and filters duplicate, inactive-session and expired expressions',()=>{
+ const h=harness(), options=h.pet.bridgeOptions(true);
+ assert.match(options.deviceId,/^[0-9a-f-]{36}$/);
+ assert.equal(options.platform,'windows');assert.equal(options.active,true);
+ assert.equal(options.share,false);
+ const sessionKey='agent:a:main';
+ h.pet.event({type:'connection',connected:true});
+ h.pet.event({type:'snapshot',sessions:[{key:sessionKey},{key:'agent:b:main'}],complete:true});
+ h.pet.event({type:'bridge-session',sessionKey});
+ const emit=value=>h.pet.event({type:'expression',value:{sessionKey,until:Date.now()+20000,...value}});
+ emit({id:'stale',until:1});emit({id:'wrong',sessionKey:'agent:b:main'});emit({id:'ok'});emit({id:'ok'});
+ assert.deepEqual(h.win.sent.filter(([k])=>k==='pet:expression').map(([,x])=>x.id),['ok']);
+ h.pet.stop();
+ const restored=harness(h.config);assert.equal(restored.pet.bridgeOptions().deviceId,options.deviceId);restored.pet.stop();
+});

@@ -156,7 +156,7 @@ function makeRemote() {
   remote.setBackgroundColor((state.theme || DEFAULT_THEME).background);
   win.contentView.addChildView(remote); musicPanel?.raise(); placeView(); hideView();
   const wc = remote.webContents;
-  stopPetObserver = watchPetGateway(wc, event => petWindow?.event(event), {bridgeOptions:()=>petWindow?.bridgeOptions()||null,isTrusted: () => view === remote && !quitting && sameOrigin(wc.getURL(), config.gateway)});
+  stopPetObserver = watchPetGateway(wc, event => petWindow?.event(event), {bridgeOptions:()=>petWindow?.bridgeOptions(remoteVisible && win.isFocused() && !win.isMinimized())||null,isTrusted: () => view === remote && !quitting && sameOrigin(wc.getURL(), config.gateway)});
   let themeErrorLogged = false;
   stopThemeSync = watchTheme(wc, value => {
     if (view !== remote || quitting || !sameOrigin(wc.getURL(), config.gateway)) return;

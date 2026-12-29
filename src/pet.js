@@ -73,7 +73,7 @@ function render(s){
  if(flight!==null&&(s.enabled===false||s.roaming===false||s.settingsOpen||s.expanded))cancelFlight();
  if(lastState&&s.heartSerial>lastState.heartSerial&&s.enabled!==false&&!s.expanded)showSpark('♥');
  lastState=s;confirmedIdle=s.action==='idle'&&s.connected&&s.complete;
- if(s.allowExpression===false&&expressionClip)dismissExpression();
+ if((s.allowExpression===false||previous?.bridgeSession!==s.bridgeSession)&&expressionClip)dismissExpression();
  document.documentElement.style.setProperty('--pet-size',(s.size||462)+'px');
  document.querySelector('#top').checked=s.top!==false;
  if(typeof s.expanded==='boolean'){opened=s.expanded;card.hidden=!opened;}

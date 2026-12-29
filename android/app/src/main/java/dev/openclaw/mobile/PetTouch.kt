@@ -45,7 +45,8 @@ internal class PetTouch(
     fun configure(compact: Boolean) {
         edge = compact
         size = prefs.getFloat(if (edge) "edgeSize" else "size", if (edge) 72f else 120f).coerceIn(56f, 196f)
-        reflow()
+        // addView attaches on the next traversal. Size once the window is attached.
+        if (pet.isAttachedToWindow) reflow() else pet.post { reflow() }
     }
 
     fun reflow() {
@@ -115,9 +116,12 @@ internal class PetTouch(
     private var vy = 0f
     private var span = 0f
     private var scaleSize = 0f
-    private var firstTap = 0L
+    private var taps = 0
     private var patDirection = 0
-    private val tap = Runnable { firstTap = 0; event("tap") }
+    private val tap = Runnable {
+        if (taps == 2) open(false) else repeat(taps.coerceAtMost(4)) { event("tap") }
+        taps = 0
+    }
     private val menu = Runnable {
         if (gesture == Touch.PRESS) {
             gesture = Touch.CONSUMED
@@ -194,14 +198,10 @@ internal class PetTouch(
                 view.removeCallbacks(menu)
                 when (gesture) {
                     Touch.PRESS -> {
-                        if (firstTap != 0L && e.eventTime - firstTap <= ViewConfiguration.getDoubleTapTimeout()) {
-                            view.removeCallbacks(tap)
-                            firstTap = 0
-                            open(false)
-                        } else {
-                            firstTap = e.eventTime
-                            view.postDelayed(tap, ViewConfiguration.getDoubleTapTimeout().toLong())
-                        }
+                        // Wait for the burst to end so four rapid taps do not launch the app twice.
+                        view.removeCallbacks(tap)
+                        taps = (taps + 1).coerceAtMost(4)
+                        view.postDelayed(tap, ViewConfiguration.getDoubleTapTimeout().toLong())
                     }
                     Touch.PAT -> event("pat")
                     Touch.MOVE -> {
@@ -271,7 +271,7 @@ internal class PetTouch(
         pet.removeCallbacks(tap)
         pet.removeCallbacks(menu)
         if (flying || gesture == Touch.MOVE) event("release")
-        firstTap = 0
+        taps = 0
         flying = false
         gesture = Touch.IDLE
     }

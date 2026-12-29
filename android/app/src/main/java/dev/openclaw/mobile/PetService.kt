@@ -39,7 +39,12 @@ class PetService : Service() {
             }
         }
 
-        fun work(state: String) { main.post { task = state; active?.event("work", state) } }
+        private val stale = Runnable { task = null; active?.event("work", "unknown") }
+        fun work(state: String) { main.post {
+            main.removeCallbacks(stale)
+            if (task != state) { task = state; active?.event("work", state) }
+            main.postDelayed(stale, 30000L)
+        } }
         fun music(playing: Boolean) { main.post { this.playing = playing; active?.event("music", playing) } }
         fun heart() { main.post { active?.event("heart") } }
     }
@@ -52,7 +57,7 @@ class PetService : Service() {
     private val displayContext by lazy {
         if (Build.VERSION.SDK_INT >= 30) {
             val display = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
-            createDisplayContext(display).createWindowContext(LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+            createDisplayContext(requireNotNull(display)).createWindowContext(LayoutParams.TYPE_APPLICATION_OVERLAY, null)
         } else this
     }
     private val wm by lazy { displayContext.getSystemService(WindowManager::class.java) }
@@ -176,10 +181,10 @@ class PetService : Service() {
 
     private fun updateScreen() {
         val view = player ?: return
-        val suspend = !getSystemService(PowerManager::class.java).isInteractive ||
+        val shouldPause = !getSystemService(PowerManager::class.java).isInteractive ||
             getSystemService(KeyguardManager::class.java).isKeyguardLocked
-        if (paused == suspend) return
-        paused = suspend
+        if (paused == shouldPause) return
+        paused = shouldPause
         if (paused) {
             touch?.cancel()
             event("pause")

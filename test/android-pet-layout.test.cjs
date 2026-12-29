@@ -58,3 +58,14 @@ test('idle rotation yields to work and stops in background or unknown state',asy
  f.summary.action='idle';f.summary.complete=false;f.context.ocApplyPetSettings(settings);await new Promise(setImmediate);assert.equal(f.video().loop,true);
  f.context.ocApplyPetSettings({...settings,active:false});f.video().onended();await new Promise(setImmediate);assert.equal(f.video().playing,false);
 });
+
+test('floating mode relays work in background without mounting duplicate video',()=>{
+ const f=fixture();
+ f.document.hidden=true;
+ f.summary.action='working';
+ f.context.ocApplyPetSettings({allowed:true,active:false,floatingPet:true});
+ f.events.visibilitychange();
+ assert.equal(f.context.ocPetAction,'working');
+ assert.equal(f.video(),undefined);
+ assert.deepEqual(f.requested,[]);
+});

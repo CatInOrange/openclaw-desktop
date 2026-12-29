@@ -8,7 +8,7 @@
     pending = true;
     let stage = 'native-settings';
     try {
-      const wire = await browser.runtime.sendNativeMessage('appearance', {type: 'settings', status});
+      const wire = await browser.runtime.sendNativeMessage('appearance', {type: 'settings', status, petAction: globalThis.ocPetAction || 'unknown'});
       stage = 'settings-decode';
       const settings = typeof wire === 'string' ? JSON.parse(wire) : wire;
       globalThis.ocApplyPetSettings?.(settings);

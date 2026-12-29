@@ -84,6 +84,7 @@ class MusicService : Service() {
     @Synchronized private fun emit(change: (State) -> State) {
         if (!alive) return
         val value = change(state)
+        if (value.playing != state.playing) PetService.music(value.playing)
         state = value
         main.post { if (alive) { listeners.forEach { it(state) }; updateMedia(state) } }
     }
@@ -228,6 +229,7 @@ class MusicService : Service() {
         }
         if (ok) {
             if (desired) liked.add(target) else liked.remove(target)
+            if (desired) PetService.heart()
         }
         val message = when {
             ok -> ""
@@ -385,6 +387,7 @@ class MusicService : Service() {
     override fun onDestroy() {
         alive = false; generation++; loginGeneration++; worker.shutdownNow(); player?.release(); player = null
         audio.abandonAudioFocusRequest(focus); unregisterReceiver(noisy); media.release(); stopForeground(STOP_FOREGROUND_REMOVE)
+        PetService.music(false)
         state = State(); listeners.forEach { it(state) }; super.onDestroy()
     }
 }

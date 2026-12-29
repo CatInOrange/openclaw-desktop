@@ -5,7 +5,7 @@ from pathlib import Path
 parser=argparse.ArgumentParser()
 parser.add_argument('apk',type=Path)
 parser.add_argument('--build-tools',type=Path,required=True)
-parser.add_argument('--expected-version',default='0.2.9')
+parser.add_argument('--expected-version',default='0.3.2')
 args=parser.parse_args()
 root=Path(__file__).resolve().parent.parent
 apk=args.apk.resolve()
@@ -22,14 +22,22 @@ assert f"versionName='{args.expected_version}'" in badging,'Unexpected Android v
 assert "sdkVersion:'28'" in badging,'Unexpected minimum Android API'
 assert 'launchable-activity:' in badging,'No launcher activity'
 assert 'application-debuggable' not in badging,'Distributable must not be debuggable'
-for forbidden in ['android.permission.RECORD_AUDIO','android.permission.CAMERA','android.permission.MANAGE_EXTERNAL_STORAGE','android.permission.READ_EXTERNAL_STORAGE','android.permission.WRITE_EXTERNAL_STORAGE','android.permission.SYSTEM_ALERT_WINDOW']:
+for forbidden in ['android.permission.RECORD_AUDIO','android.permission.CAMERA','android.permission.MANAGE_EXTERNAL_STORAGE','android.permission.READ_EXTERNAL_STORAGE','android.permission.WRITE_EXTERNAL_STORAGE','android.permission.BIND_ACCESSIBILITY_SERVICE']:
     assert forbidden not in badging,'Unneeded permission: '+forbidden
 xml=run('aapt','dump','xmltree',str(apk),'AndroidManifest.xml')
 assert re.search(r'android:allowBackup[^\n]*=\(type 0x12\)0x0\b',xml),'Backup must not export WebView credentials'
 with zipfile.ZipFile(apk) as archive:
     names=archive.namelist()
+    assert 'android.permission.SYSTEM_ALERT_WINDOW' in badging
+    expected_clips = {'assets/pet/'+f.name:f for f in (root/'assets/pet').glob('*.webm')}
+    assert len(expected_clips)==115 and set(expected_clips)=={n for n in names if n.endswith('.webm')}
+    for entry, source in expected_clips.items():
+        assert archive.read(entry)==source.read_bytes(), entry
+    for script in ['pet-catalog.js','pet-routine.js']:
+        assert archive.read('assets/companion/'+script)==(root/'src'/script).read_bytes()
+    assert 'assets/companion/index.html' in names
     assert 'AndroidManifest.xml' in names and 'classes.dex' in names
-    assert not any(name.endswith(('.jks','.keystore','.webm')) for name in names),'Private keys or unrelated media included'
+    assert not any(name.endswith(('.jks','.keystore')) for name in names),'Private keys or unrelated media included'
     assert not any('node_modules/' in name for name in names),'Desktop dependencies included'
     # Release AAPT may shorten res paths; retain the raw resource identity and
     # verify its actual bytes, not a debug-build ZIP path assumption.

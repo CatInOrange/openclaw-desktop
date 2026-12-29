@@ -54,6 +54,8 @@
   }
   function render() {
     if(!enabled){if(host)host.hidden=true;animate('idle',false);return;}
+    globalThis.ocPetAction = summarizePetState(state).action;
+    if(settings.floatingPet){if(host)host.hidden=true;animate('idle',false);return;}
     mount();host.hidden=false;
     const keyboard=settings.keyboardVisible || ((window.visualViewport?.height||innerHeight)<innerHeight*0.72);
     if(keyboard)opened=false;
@@ -79,15 +81,16 @@
     animate(next,!small && settings.active && !document.hidden);
   }
   globalThis.ocApplyPetSettings=value=>{
-    settings=value||{};const next=Boolean(settings.allowed&&settings.petEnabled&&settings.active&&!document.hidden);
-    if(next!==enabled){enabled=next;state=createPetState();opened=false;window.postMessage({type:'oc-pet-control',active:enabled},location.origin);}
+    const previous = settings.floatingPet;
+    settings=value||{};const next=Boolean(settings.allowed&&(settings.floatingPet||(settings.petEnabled&&settings.active&&!document.hidden)));
+    if(next!==enabled||previous!==settings.floatingPet){enabled=next;state=createPetState();opened=false;window.postMessage({type:'oc-pet-control',active:enabled,floating:!!settings.floatingPet},location.origin);}
     render();
   };
   window.addEventListener('message',e=>{
     if(!enabled||e.source!==window||e.origin!==location.origin||e.data?.type!=='oc-pet-facts'||typeof e.data.json!=='string'||e.data.json.length>2000000)return;
     try{const events=JSON.parse(e.data.json);if(!Array.isArray(events))return;for(const event of events.slice(0,4096)){if(event.type==='notice')notice=String(event.message||'').slice(0,200);else applyPetEvent(state,event);}render();}catch{/* unsupported facts remain unknown */}
   });
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){enabled=false;state=createPetState();window.postMessage({type:'oc-pet-control',active:false},location.origin);render();}});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden&&!settings.floatingPet){enabled=false;state=createPetState();window.postMessage({type:'oc-pet-control',active:false},location.origin);render();}});
   window.visualViewport?.addEventListener('resize',render);
   window.addEventListener('pagehide',()=>{enabled=false;render();});
 })();

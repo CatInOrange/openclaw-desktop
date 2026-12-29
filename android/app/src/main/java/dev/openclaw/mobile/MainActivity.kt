@@ -51,6 +51,40 @@ class MainActivity : Activity() {
     private var foregroundActive = false
     private var keyboardVisible = false
     private var wallpaperStatus = "等待页面扩展连接"
+    private val companionPrefs by lazy { getSharedPreferences("companion", MODE_PRIVATE) }
+    private val floatingPet get() = companionPrefs.getInt("mode", 0) in 1..2 && android.provider.Settings.canDrawOverlays(this)
+    private var pendingMode = 0
+    private var petLabel: Button? = null
+    private val petChoices = arrayOf("关闭", "仅应用内", "全局陪伴", "边缘陪伴")
+    private fun selection() = when {
+        floatingPet -> companionPrefs.getInt("mode", 0) + 1
+        appearance.getBoolean("pet", false) -> 1
+        else -> 0
+    }
+    private fun selectPet(index: Int) {
+        if (index >= 2 && !android.provider.Settings.canDrawOverlays(this)) {
+            pendingMode = index
+            toast("请允许 OpenClaw 显示在其他应用上层，再返回这里")
+            runCatching {
+                startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            }.onFailure { pendingMode = 0; toast("请在系统设置中开启悬浮窗权限") }
+            return
+        }
+        appearance.edit().putBoolean("pet", index == 1).apply()
+        companionPrefs.edit().putInt("mode", (index - 1).coerceAtLeast(0)).apply()
+        syncPet()
+        if (index >= 2 && Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            !companionPrefs.getBoolean("asked",false)) {
+            companionPrefs.edit().putBoolean("asked",true).apply()
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 73)
+        }
+    }
+    private fun syncPet() {
+        PetService.sync(this)
+        PetService.music(MusicService.state.playing)
+        petLabel?.text = "大肥鱼 · " + petChoices[selection()]
+    }
     private val appearance by lazy { getSharedPreferences("appearance", MODE_PRIVATE) }
     private var browser: GeckoView? = null
     private var session: GeckoSession? = null
@@ -308,6 +342,14 @@ class MainActivity : Activity() {
                             GatewayPolicy.sameOrigin(sender.url, current.url) &&
                             (message as? JSONObject)?.optString("type") == "settings"
                         if (allowed) {
+                            if (floatingPet) {
+                                val action = (message as? JSONObject)?.optString("petAction")
+                                PetService.work(when (action) {
+                                    "result" -> "working"
+                                    "idle","thinking","working","waiting","success","error" -> action
+                                    else -> "unknown"
+                                })
+                            }
                             val report = (message as? JSONObject)?.optJSONObject("status")
                             wallpaperStatus = if (report == null) "扩展已连接" else
                                 "${report.optString("state").take(40)} · ${report.optString("error").take(40)} · ready=${report.optInt("ready")} · ${report.optInt("time")}s"
@@ -315,7 +357,8 @@ class MainActivity : Activity() {
                         val response = JSONObject().put("allowed", allowed)
                         if (allowed) response.put("enabled", appearance.getBoolean("background", true))
                             .put("active", foregroundActive && bootVideo == null && !mainFrameFailed)
-                            .put("petEnabled", appearance.getBoolean("pet", false))
+                            .put("petEnabled", appearance.getBoolean("pet", false) && !floatingPet)
+                            .put("floatingPet", floatingPet && !mainFrameFailed)
                             .put("keyboardVisible", keyboardVisible)
                             .put("strength", appearance.getInt("strength", 60).coerceIn(0, 100))
                             .put("glassTransparency", appearance.getInt("glass", 78).coerceIn(0, 100))
@@ -428,8 +471,22 @@ class MainActivity : Activity() {
         toggle("boot", "开机动画（下次启动生效）")
         toggle("sound", "开机声音（背景始终静音）")
         toggle("background", "动态背景")
-        toggle("pet", "边缘小宠（可拖动 / 收起）", false)
-        body.addView(text("小宠素材：PC2005-cloud/dsh-pet 0.4.9 · 禁止商用，公开二创须署名。", 11f))
+        body.addView(Button(this).apply {
+            petLabel = this
+            text = "大肥鱼 · " + petChoices[selection()]
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity).setTitle("桌宠显示方式")
+                    .setSingleChoiceItems(petChoices, selection()) { dialog, index ->
+                        dialog.dismiss()
+                        selectPet(index)
+                    }.show()
+            }
+        })
+        body.addView(Button(this).apply {
+            text = "动作图鉴 · 115 段"
+            setOnClickListener { startActivity(Intent(this@MainActivity, PetGalleryActivity::class.java)) }
+        })
+        body.addView(text("全局与边缘模式需要悬浮窗权限。双击返回，长按打开图鉴，双指缩放。素材：PC2005-cloud/dsh-pet · CC BY-NC-SA 4.0", 12f))
         slider("strength", "背景强度", 60)
         slider("glass", "毛玻璃透明度", 78)
         val diagnostic = text("动态背景状态：$wallpaperStatus", 12f)
@@ -438,7 +495,7 @@ class MainActivity : Activity() {
             text = "刷新背景状态"
             setOnClickListener { diagnostic.text = "动态背景状态：$wallpaperStatus" }
         })
-        AlertDialog.Builder(this).setTitle("视频与外观").setView(body).setPositiveButton("完成", null).show()
+        AlertDialog.Builder(this).setTitle("视频与外观").setView(android.widget.ScrollView(this).apply { addView(body) }).setPositiveButton("完成", null).setOnDismissListener { petLabel = null }.show()
     }
 
     private fun confirmProfileSwitch(address: GatewayPolicy.Address, settings: AlertDialog) {
@@ -509,11 +566,17 @@ class MainActivity : Activity() {
         super.onSaveInstanceState(outState)
     }
     override fun onPause() { musicPanel?.pause(); foregroundActive = false; bootVideo?.setForeground(false); session?.setActive(false); super.onPause() }
-    override fun onResume() { super.onResume(); musicPanel?.resume(); foregroundActive = true; bootVideo?.setForeground(true); session?.setActive(bootVideo == null) }
+    override fun onResume() {
+        super.onResume()
+        val requested = pendingMode
+        pendingMode = 0
+        if (requested > 0 && android.provider.Settings.canDrawOverlays(this)) selectPet(requested) else syncPet()
+        musicPanel?.resume(); foregroundActive = true; bootVideo?.setForeground(true); session?.setActive(bootVideo == null) }
     @Deprecated("Platform back navigation retains browser history")
     override fun onBackPressed() { navigateBack() }
     private fun navigateBack() { if (bootVideo != null) return; if (canGoBack) session?.goBack() else finish() }
     override fun onDestroy() {
+        PetService.work("unknown")
         foregroundActive = false
         musicPanel?.destroy()
         bootVideo?.finishVideo()

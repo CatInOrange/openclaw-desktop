@@ -45,3 +45,11 @@ clips = {name: 'data:video/webm;base64,' + base64.b64encode((root / 'assets/pet'
          for name in ['idle', 'idle-cube', 'idle-juggle', 'idle-swing', 'idle-walk', 'thinking', 'working', 'result', 'waiting', 'success', 'error']}
 (extension / 'pet-media.js').write_text("'use strict';\nconst PET_MEDIA = " + json.dumps(clips) + ";\nbrowser.runtime.onMessage.addListener((m,s) => { if (s.id === browser.runtime.id && s.frameId === 0 && m?.type === 'pet-media' && Object.hasOwn(PET_MEDIA,m.name)) return Promise.resolve({url:PET_MEDIA[m.name]}); });\n")
 shutil.copyfile(root / 'assets/pet/NOTICE.md', extension / 'PET-NOTICE.md')
+
+# Native companion: use the very same motion IDs and scheduler as desktop.
+pet = extension.parent / 'pet'
+pet.mkdir(exist_ok=True)
+for clip in (root/'assets/pet').glob('*.webm'):
+    shutil.copyfile(clip, pet/clip.name)
+for script in ['pet-catalog.js', 'pet-routine.js']:
+    shutil.copyfile(root/'src'/script, extension.parent/'companion'/script)

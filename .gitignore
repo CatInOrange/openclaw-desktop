@@ -28,3 +28,7 @@ android/app/src/main/assets/appearance/pet-observer.js
 android/app/src/main/assets/appearance/pet-state.js
 android/app/src/main/assets/appearance/pet-media.js
 android/app/src/main/assets/appearance/PET-NOTICE.md
+
+android/app/src/main/assets/pet/
+android/app/src/main/assets/companion/pet-catalog.js
+android/app/src/main/assets/companion/pet-routine.js

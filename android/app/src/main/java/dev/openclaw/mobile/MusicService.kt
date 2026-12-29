@@ -48,6 +48,7 @@ class MusicService : Service() {
     private val seeds = mutableListOf<Long>()
     private var seedIndex = 0
     private val queue = HeartQueue<JSONObject> { it.getLong("id") }
+    private var accountId = 0L
     private val liked = mutableSetOf<Long>()
     private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
     private val focus by lazy { AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attributes).setOnAudioFocusChangeListener({ change ->
@@ -130,19 +131,12 @@ class MusicService : Service() {
                         clearSms()
                         acceptLogin(result)
                     }
-                    "like" -> {
-                        if (target == 0L) return@execute
-                        val value = !liked.contains(target)
-                        val result = request("/api/radio/like", JSONObject().put("alg", "itembased").put("trackId", target).put("like", value).put("time", "3"), true)
-                        require(result.optInt("code") == 200) { "红心同步失败，请重试" }
-                        if (value) liked.add(target) else liked.remove(target)
-                        if (state.id == target) emit { current -> current.copy(liked = value, message = "") }
-                    }
+                    "like" -> if (target != 0L && target == state.id && authenticated) syncHeart(target)
                     "toggle", "play", "next" -> {
                         if (!playlistReady && !authenticate()) { login(); return@execute }
                         if (action == "toggle" && state.playing) pause()
                         else if (action != "next" && state.id != 0L && ready) resume(epoch)
-                        else { failures = 0; next() }
+                        else { failures = 0; next(epoch) }
                     }
                 }
             } catch (error: Exception) {
@@ -156,7 +150,7 @@ class MusicService : Service() {
     }
     private fun resetSession() {
         loginGeneration++; generation++; pauseEpoch++; authenticated = false; playlistReady = false; api.cookie = ""; vault.clear()
-        queue.clear(); liked.clear(); seeds.clear(); ready = false
+        accountId = 0L; queue.clear(); liked.clear(); seeds.clear(); ready = false
         emit { current -> State() }
         main.post { player?.release(); player = null; audio.abandonAudioFocusRequest(focus); stopForeground(STOP_FOREGROUND_REMOVE) }
     }
@@ -189,9 +183,49 @@ class MusicService : Service() {
         val tracks = request("/api/v6/playlist/detail", JSONObject().put("id", playlist).put("n", 100000).put("s", 8)).optJSONObject("playlist")?.optJSONArray("trackIds") ?: JSONArray()
         seeds.clear(); for (i in 0 until tracks.length()) seeds.add(tracks.getJSONObject(i).getLong("id"))
         check(seeds.isNotEmpty()) { "红心歌单为空，请先在网易云喜欢几首歌曲" }
+        val ids = readLikes(uid)
+        accountId = uid
+        liked.clear(); liked.addAll(ids)
+    }
+    private fun readLikes(uid: Long): Set<Long> {
         val likes = request("/api/song/like/get", JSONObject().put("uid", uid))
-        check(likes.optInt("code") == 200 && likes.optJSONArray("ids") != null) { "读取红心状态失败，请重试" }
-        liked.clear(); likes.getJSONArray("ids").let { for (i in 0 until it.length()) liked.add(it.getLong(i)) }
+        check(likes.optInt("code") == 200) { "读取红心状态失败，请重试" }
+        val ids = checkNotNull(likes.optJSONArray("ids")) { "读取红心状态失败，请重试" }
+        return buildSet { for (i in 0 until ids.length()) add(ids.getLong(i)) }
+    }
+    private fun syncHeart(target: Long) {
+        val desired = target !in liked
+        emit { it.copy(liked = desired, message = "正在同步红心…") }
+        var reason = "网络或响应异常"
+        val code = try {
+            val data = JSONObject().put("alg", "itembased").put("trackId", target).put("like", desired).put("time", "3")
+            request("/api/radio/like", data, true).optInt("code", -1).also { reason = "返回码 $it" }
+        } catch (e: Exception) {
+            if (e is MusicHttpError) reason = "HTTP ${e.status}"
+            null
+        }
+        var verified = false
+        val ok = MusicPolicy.synced(desired, code) {
+            if (api.cookie.isEmpty() || accountId == 0L) null else runCatching {
+                val ids = readLikes(accountId)
+                verified = true
+                target in ids
+            }.getOrNull()
+        }
+        if (api.cookie.isEmpty()) {
+            main.post { android.widget.Toast.makeText(this, "登录已过期，请重新登录", android.widget.Toast.LENGTH_LONG).show() }
+            error("登录已过期，请重新登录")
+        }
+        if (ok) {
+            if (desired) liked.add(target) else liked.remove(target)
+        }
+        val message = when {
+            ok -> ""
+            verified -> "红心同步失败（$reason），收藏列表未变"
+            else -> "红心同步未确认（$reason），回查失败"
+        }
+        emit { if (it.id == target) it.copy(liked = target in liked, message = message) else it }
+        if (!ok) main.post { if (alive) android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_LONG).show() }
     }
     private fun acceptLogin(result: JSONObject) {
         if (!alive) return
@@ -238,16 +272,34 @@ class MusicService : Service() {
         queue.recycle(recyclable, state.id)
         check(!queue.isEmpty()) { "暂时没有心动推荐，请稍后重试" }
     }
-    private fun next() {
-        val epoch = pauseEpoch
+    private fun next(epoch: Long) {
+        if (!alive || epoch != pauseEpoch) return
         val token = ++generation
         ready = false; main.post { player?.release(); player = null }
-        emit { current -> current.copy(playing = false, message = "正在准备下一首…") }
+        emit { current -> if (epoch == pauseEpoch) current.copy(playing = true, message = "正在准备下一首…") else current }
         repeat(8) {
-            if (queue.isEmpty()) fill()
+            if (!alive || epoch != pauseEpoch) return
+            if (queue.isEmpty()) {
+                try { fill() } catch (e: Exception) {
+                    if (api.cookie.isEmpty() || seeds.isEmpty()) throw e
+                    val backup = seeds.shuffled().map { JSONObject().put("id", it) }
+                    queue.addFresh(backup)
+                    if (queue.isEmpty()) queue.recycle(backup, state.id)
+                }
+            }
             val song = queue.removeFirst(); val id = song.getLong("id")
-            val info = if (song.optString("name").isBlank()) request("/api/v3/song/detail", JSONObject().put("c", JSONArray().put(JSONObject().put("id", id)).toString()), true).optJSONArray("songs")?.optJSONObject(0) ?: song else song
-            val result = request("/api/song/enhance/player/url", JSONObject().put("ids", "[\"$id\"]").put("br", 128000)).optJSONArray("data")?.optJSONObject(0)
+            val result = try {
+                request("/api/song/enhance/player/url", JSONObject().put("ids", "[\"$id\"]").put("br", 128000)).optJSONArray("data")?.optJSONObject(0)
+            } catch (e: Exception) {
+                if (api.cookie.isEmpty() || it >= 2) throw e
+                return@repeat
+            }
+            val info = if (song.optString("name").isBlank()) try {
+                request("/api/v3/song/detail", JSONObject().put("c", JSONArray().put(JSONObject().put("id", id)).toString()), true).optJSONArray("songs")?.optJSONObject(0) ?: song
+            } catch (e: Exception) {
+                if (api.cookie.isEmpty()) throw e
+                song
+            } else song
             val raw = result?.optString("url").orEmpty()
             if (result == null || result.optInt("code") != 200 || !result.isNull("freeTrialInfo") || raw.isEmpty()) return@repeat
             val url = android.net.Uri.parse(raw)
@@ -268,16 +320,21 @@ class MusicService : Service() {
                     fresh.setDataSource(url.buildUpon().scheme("https").build().toString()); fresh.prepareAsync()
                 } catch (_: Exception) { mediaEvent(token, true) }
             }
-            if (queue.size < 5) runCatching { fill() }
             return
         }
         error("多首歌曲不可播，已暂停。点击下一首重试")
     }
     private fun mediaEvent(token: Long, failed: Boolean) {
+        val epoch = pauseEpoch
+        if (!alive) return
         worker.execute {
-            if (!alive || token != generation || !state.playing) return@execute
-            try { if (failed) { failures++; check(failures < 8) { "连续歌曲播放失败，已暂停" } }; next() }
-            catch (_: Exception) { pause(); emit { current -> current.copy(message = "连续歌曲播放失败，已暂停。请点击下一首重试") } }
+            if (!MusicPolicy.advance(alive, state.playing, token, generation, epoch, pauseEpoch)) return@execute
+            try { if (failed) { failures++; check(failures < 8) { "连续歌曲播放失败，已暂停" } }; next(epoch) }
+            catch (_: Exception) {
+                if (api.cookie.isEmpty()) resetSession()
+                pause()
+                emit { it.copy(message = if (authenticated) "自动切歌失败，请点击下一首重试" else "登录已过期，请重新登录") }
+            }
         }
     }
     private fun interruptPlayback() {

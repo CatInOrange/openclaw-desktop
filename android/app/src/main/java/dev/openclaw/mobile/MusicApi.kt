@@ -61,6 +61,7 @@ internal class MusicApi {
         try {
             connection.outputStream.use { out -> out.write(envelope.entries.joinToString("&") { "${it.key}=${encode(it.value)}" }.toByteArray()) }
             val response = connection.responseCode
+            if (path == "/api/radio/like" && response != 200) throw MusicHttpError(response)
             require(response == 200 || (response == 400 && path in setOf("/api/w/login/cellphone", "/api/sms/captcha/sent"))) { "音乐网络请求失败，请稍后重试" }
             val result = (if (response == 200) connection.inputStream else checkNotNull(connection.errorStream)).use { input ->
                 val output = java.io.ByteArrayOutputStream(); val buffer = ByteArray(65536)
@@ -76,3 +77,5 @@ internal class MusicApi {
     }
     private fun encode(value: String) = URLEncoder.encode(value, "UTF-8")
 }
+
+internal class MusicHttpError(val status: Int) : java.io.IOException()

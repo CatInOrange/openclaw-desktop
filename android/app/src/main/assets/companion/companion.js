@@ -87,6 +87,8 @@
     } else if (name === 'resume') {
       paused = false;
       if (current) start();
+    } else if (!gallery && name === "unlike") {
+      spark("♡");
     } else if (!gallery) director.event(name, value);
   };
   if (gallery) initGallery();

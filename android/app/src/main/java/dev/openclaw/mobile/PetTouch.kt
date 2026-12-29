@@ -14,7 +14,7 @@ internal class PetTouch(
     private val params: WindowManager.LayoutParams,
     private val prefs: SharedPreferences,
     private val event: (String) -> Unit,
-    private val open: (Boolean) -> Unit,
+    private val open: () -> Unit,
     private val detached: () -> Unit
 ) : View.OnTouchListener {
     private val density get() = pet.resources.displayMetrics.density
@@ -119,13 +119,38 @@ internal class PetTouch(
     private var taps = 0
     private var patDirection = 0
     private val tap = Runnable {
-        if (taps == 2) open(false) else repeat(taps.coerceAtMost(4)) { event("tap") }
+        when (taps) {
+            2 -> open()
+            3 -> music("like")
+            else -> repeat(taps) { event("tap") }
+        }
         taps = 0
     }
-    private val menu = Runnable {
+    private var track = 0L
+    private fun music(command: String) {
+        val state = MusicService.state
+        val warning = when {
+            command == "like" && track == 0L -> "请先播放歌曲"
+            command == "like" && track != state.id -> "歌曲已切换，请重新三击"
+            command == "like" && state.busy -> "音乐处理中，请稍后再试"
+            else -> null
+        }
+        if (warning != null) {
+            android.widget.Toast.makeText(pet.context, warning, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        pet.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        try {
+            MusicService.send(pet.context, command)
+        } catch (_: IllegalStateException) {
+            android.widget.Toast.makeText(pet.context, "请打开应用后重试", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    private val hold = Runnable {
         if (gesture == Touch.PRESS) {
             gesture = Touch.CONSUMED
-            open(true)
+            taps = 0
+            music("toggle")
         }
     }
 
@@ -134,6 +159,8 @@ internal class PetTouch(
     override fun onTouch(view: View, e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                view.removeCallbacks(tap)
+                if (taps == 0) track = MusicService.state.id
                 if (flying) land()
                 gesture = Touch.PRESS
                 downX = e.rawX; downY = e.rawY
@@ -141,10 +168,11 @@ internal class PetTouch(
                 anchorX = x; anchorY = y
                 vx = 0f; vy = 0f
                 head = e.y < params.height * 0.5f
-                view.postDelayed(menu, ViewConfiguration.getLongPressTimeout().toLong())
+                view.postDelayed(hold, 600L)
             }
             MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2) {
-                view.removeCallbacks(menu)
+                view.removeCallbacks(hold)
+                taps = 0
                 if (gesture == Touch.MOVE) event("release")
                 gesture = Touch.SCALE
                 span = distance(e).coerceAtLeast(1f)
@@ -167,7 +195,8 @@ internal class PetTouch(
                 val dx = e.rawX - downX
                 val dy = e.rawY - downY
                 if (gesture == Touch.PRESS && hypot(dx, dy) > slop) {
-                    view.removeCallbacks(menu)
+                    view.removeCallbacks(hold)
+                    taps = 0
                     if (head && abs(dx) > 2 * abs(dy)) {
                         gesture = Touch.PAT
                         patDirection = dx.sign.toInt()
@@ -195,7 +224,7 @@ internal class PetTouch(
                 }
             }
             MotionEvent.ACTION_UP -> {
-                view.removeCallbacks(menu)
+                view.removeCallbacks(hold)
                 when (gesture) {
                     Touch.PRESS -> {
                         // Wait for the burst to end so four rapid taps do not launch the app twice.
@@ -269,7 +298,7 @@ internal class PetTouch(
     fun cancel() {
         pet.removeCallbacks(frame)
         pet.removeCallbacks(tap)
-        pet.removeCallbacks(menu)
+        pet.removeCallbacks(hold)
         if (flying || gesture == Touch.MOVE) event("release")
         taps = 0
         flying = false

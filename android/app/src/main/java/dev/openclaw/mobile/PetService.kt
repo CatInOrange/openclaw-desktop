@@ -24,8 +24,8 @@ class PetService : Service() {
         private const val STOP = "dev.openclaw.mobile.STOP_PET"
         private val main = Handler(Looper.getMainLooper())
         private var active: PetService? = null
-        private var task: String? = null
-        private var playing = false
+        internal var task: String? = null
+        internal var playing = false
 
         fun sync(activity: Activity) {
             val prefs = activity.getSharedPreferences(CHANNEL, MODE_PRIVATE)
@@ -39,14 +39,19 @@ class PetService : Service() {
             }
         }
 
-        private val stale = Runnable { task = null; active?.event("work", "unknown") }
+        internal var local: PetWindow? = null
+        private fun dispatch(name: String, value: Any? = null) {
+            local?.event(name, value)
+            active?.overlay?.event(name, value)
+        }
+        private val stale = Runnable { task = null; dispatch("work", "unknown") }
         fun work(state: String) { main.post {
             main.removeCallbacks(stale)
-            if (task != state) { task = state; active?.event("work", state) }
+            if (task != state) { task = state; dispatch("work", state) }
             main.postDelayed(stale, 30000L)
         } }
-        fun music(playing: Boolean) { main.post { this.playing = playing; active?.event("music", playing) } }
-        fun heart() { main.post { active?.event("heart") } }
+        fun music(playing: Boolean) { main.post { this.playing = playing; dispatch("music", playing) } }
+        fun heart(liked: Boolean) { main.post { dispatch(if (liked) "heart" else "unlike") } }
     }
 
     private val prefs by lazy { getSharedPreferences(CHANNEL, MODE_PRIVATE) }
@@ -60,13 +65,9 @@ class PetService : Service() {
             createDisplayContext(requireNotNull(display)).createWindowContext(LayoutParams.TYPE_APPLICATION_OVERLAY, null)
         } else this
     }
-    private val wm by lazy { displayContext.getSystemService(WindowManager::class.java) }
-    private var player: WebView? = null
-    private var touch: PetTouch? = null
-    private var ready = false
-    private var paused = false
+    private var overlay: PetWindow? = null
     private val screen = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = updateScreen()
+        override fun onReceive(context: Context, intent: Intent) { overlay?.updateScreen() }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -91,7 +92,7 @@ class PetService : Service() {
         val stop = PendingIntent.getService(this, 321, Intent(this, PetService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(this, 322, launch(MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, CHANNEL).setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("大肥鱼正在陪伴你").setContentText("双击打开应用 · 长按查看动作图鉴")
+            .setContentTitle("大肥鱼正在陪伴你").setContentText("双击打开应用 · 长按播放或暂停 · 三击切换喜欢")
             .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
             .addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this,
                 android.R.drawable.ic_menu_close_clear_cancel), "关闭全局小宠", stop).build()).build()
@@ -108,9 +109,14 @@ class PetService : Service() {
         try {
             foreground()
             active = this
-            if (player == null) attach()
-            touch?.configure(mode == 2)
-            updateScreen()
+            if (overlay == null) {
+                overlay = PetWindow(displayContext, { stopSelf() }, {
+                    runCatching { startActivity(launch(MainActivity::class.java)) }
+                })
+                overlay?.attach()
+            }
+            overlay?.configure(mode == 2)
+            overlay?.updateScreen()
         } catch (_: RuntimeException) {
             Toast.makeText(this, "小宠启动失败，请检查悬浮窗权限或系统 WebView", Toast.LENGTH_LONG).show()
             stopSelf()
@@ -119,11 +125,39 @@ class PetService : Service() {
         return START_STICKY
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        overlay?.reflow()
+    }
+
+    override fun onDestroy() {
+        if (active === this) active = null
+        ops.stopWatchingMode(permissions)
+        unregisterReceiver(screen)
+        overlay?.close()
+        overlay = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
+    }
+}
+
+internal class PetWindow(
+    private val displayContext: Context,
+    private val detached: () -> Unit,
+    private val open: () -> Unit
+) {
+    private val prefs = displayContext.getSharedPreferences("companion", Context.MODE_PRIVATE)
+    private val wm by lazy { displayContext.getSystemService(WindowManager::class.java) }
+    private var player: WebView? = null
+    private var touch: PetTouch? = null
+    private var ready = false
+    private var paused = false
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
-    private fun attach() {
-        val layout = LayoutParams(1, 1, LayoutParams.TYPE_APPLICATION_OVERLAY,
+    fun attach() {
+        val layout = LayoutParams(1, 1, if (displayContext is Activity) LayoutParams.TYPE_APPLICATION_PANEL else LayoutParams.TYPE_APPLICATION_OVERLAY,
             LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 LayoutParams.FLAG_HARDWARE_ACCELERATED, PixelFormat.TRANSLUCENT).apply {
+            if (displayContext is Activity) token = displayContext.window.decorView.windowToken
             gravity = Gravity.TOP or Gravity.LEFT
             softInputMode = LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             if (Build.VERSION.SDK_INT >= 30) {
@@ -149,21 +183,18 @@ class PetService : Service() {
                 if (paused) event("pause") else restore()
             }
             override fun onRenderProcessGone(webView: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
-                if (player === webView) stopSelf()
+                if (player === webView) detached()
                 return true
             }
         }
-        val input = PetTouch(view, wm, layout, prefs, { event(it) }, { gallery ->
-            val target = if (gallery) PetGalleryActivity::class.java else MainActivity::class.java
-            runCatching { startActivity(launch(target)) }
-        }, { stopSelf() })
+        val input = PetTouch(view, wm, layout, prefs, { event(it) }, open, detached)
         touch = input
         view.setOnTouchListener(input)
         wm.addView(view, layout)
         view.loadUrl("file:///android_asset/companion/index.html")
     }
 
-    private fun event(name: String, value: Any? = null) {
+    fun event(name: String, value: Any? = null) {
         if (!ready || (paused && name != "pause")) return
         val data = when (value) {
             is Boolean -> value.toString()
@@ -175,14 +206,14 @@ class PetService : Service() {
 
     private fun restore() {
         event("resume")
-        task?.let { event("work", it) }
-        event("music", playing)
+        PetService.task?.let { event("work", it) }
+        event("music", PetService.playing)
     }
 
-    private fun updateScreen() {
+    fun updateScreen() {
         val view = player ?: return
-        val shouldPause = !getSystemService(PowerManager::class.java).isInteractive ||
-            getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        val shouldPause = !displayContext.getSystemService(PowerManager::class.java).isInteractive ||
+            displayContext.getSystemService(KeyguardManager::class.java).isKeyguardLocked
         if (paused == shouldPause) return
         paused = shouldPause
         if (paused) {
@@ -198,15 +229,9 @@ class PetService : Service() {
         }
     }
 
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        touch?.reflow()
-    }
-
-    override fun onDestroy() {
-        if (active === this) active = null
-        ops.stopWatchingMode(permissions)
-        unregisterReceiver(screen)
+    fun configure(edge: Boolean) = touch?.configure(edge)
+    fun reflow() = touch?.reflow()
+    fun close() {
         ready = false
         touch?.cancel()
         touch = null
@@ -216,7 +241,5 @@ class PetService : Service() {
             view.destroy()
         }
         player = null
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        super.onDestroy()
     }
 }

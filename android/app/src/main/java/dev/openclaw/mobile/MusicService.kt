@@ -229,7 +229,7 @@ class MusicService : Service() {
         }
         if (ok) {
             if (desired) liked.add(target) else liked.remove(target)
-            if (desired) PetService.heart()
+            PetService.heart(desired)
         }
         val message = when {
             ok -> ""
@@ -247,7 +247,7 @@ class MusicService : Service() {
         check(authenticate()) { "登录会话无效，请重试" }
     }
     private fun promptLogin() {
-        main.post { if (alive && !state.authenticated) loginRequests.forEach { it() } }
+        main.post { if (alive && !state.authenticated) if (loginRequests.isEmpty()) android.widget.Toast.makeText(this, "请打开 OpenClaw 登录音乐账号", android.widget.Toast.LENGTH_SHORT).show() else loginRequests.forEach { it() } }
     }
     private fun login() {
         val token = ++loginGeneration

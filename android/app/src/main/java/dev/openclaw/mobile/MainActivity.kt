@@ -54,7 +54,7 @@ class MainActivity : Activity() {
     private val companionPrefs by lazy { getSharedPreferences("companion", MODE_PRIVATE) }
     private val floatingPet get() = companionPrefs.getInt("mode", 0) in 1..2 && android.provider.Settings.canDrawOverlays(this)
     private var pendingMode = 0
-    private var petLabel: Button? = null
+    private var petGroup: android.widget.RadioGroup? = null
     private val petChoices = arrayOf("关闭", "仅应用内", "全局陪伴", "边缘陪伴")
     private fun selection() = when {
         floatingPet -> companionPrefs.getInt("mode", 0) + 1
@@ -80,10 +80,28 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 73)
         }
     }
+    private fun closeLocalPet() {
+        PetService.local?.close()
+        PetService.local = null
+    }
+
     private fun syncPet() {
+        if (selection() != 1) closeLocalPet()
+        else window.decorView.post {
+            if (!foregroundActive || selection() != 1 || PetService.local != null || isDestroyed) return@post
+            val local = PetWindow(this, { closeLocalPet() }, { settingsDialog?.dismiss() })
+            PetService.local = local
+            try {
+                local.attach()
+                local.configure(false)
+            } catch (_: RuntimeException) {
+                closeLocalPet()
+                toast("应用内桌宠启动失败")
+            }
+        }
         PetService.sync(this)
         PetService.music(MusicService.state.playing)
-        petLabel?.text = "大肥鱼 · " + petChoices[selection()]
+        petGroup?.let { it.check(it.getChildAt(selection()).id) }
     }
     private val appearance by lazy { getSharedPreferences("appearance", MODE_PRIVATE) }
     private var browser: GeckoView? = null
@@ -342,7 +360,7 @@ class MainActivity : Activity() {
                             GatewayPolicy.sameOrigin(sender.url, current.url) &&
                             (message as? JSONObject)?.optString("type") == "settings"
                         if (allowed) {
-                            if (floatingPet) {
+                            if (selection() != 0) {
                                 val action = (message as? JSONObject)?.optString("petAction")
                                 PetService.work(when (action) {
                                     "result" -> "working"
@@ -357,8 +375,8 @@ class MainActivity : Activity() {
                         val response = JSONObject().put("allowed", allowed)
                         if (allowed) response.put("enabled", appearance.getBoolean("background", true))
                             .put("active", foregroundActive && bootVideo == null && !mainFrameFailed)
-                            .put("petEnabled", appearance.getBoolean("pet", false) && !floatingPet)
-                            .put("floatingPet", floatingPet && !mainFrameFailed)
+                            .put("petEnabled", false)
+                            .put("floatingPet", selection() != 0 && !mainFrameFailed)
                             .put("keyboardVisible", keyboardVisible)
                             .put("strength", appearance.getInt("strength", 60).coerceIn(0, 100))
                             .put("glassTransparency", appearance.getInt("glass", 78).coerceIn(0, 100))
@@ -415,6 +433,7 @@ class MainActivity : Activity() {
         }
         body.addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(60)))
         body.addView(text("请勿把 Token 放在地址中。登录与配对在 Control UI 内进行。不同服务器使用独立登录空间；切换服务器需退出后重新打开，旧登录保留。", 12f).apply { alpha = 0.75f })
+        body.addView(Button(this).apply { text = "桌宠设置 · 大肥鱼悬浮窗"; setOnClickListener { showPetSettings() } })
         body.addView(Button(this).apply { text = "视频与外观"; setOnClickListener { showAppearance() } })
         body.addView(Button(this).apply { text = "检查应用更新 · ${BuildConfig.VERSION_NAME}"; setOnClickListener { startActivity(Intent(this@MainActivity, UpdateActivity::class.java)) } })
         val dialog = AlertDialog.Builder(this).setTitle("连接设置").setView(body).setPositiveButton("连接", null).setNegativeButton("取消", null).create()
@@ -444,6 +463,35 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
+    private fun showPetSettings() {
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(8), dp(22), dp(8))
+        }
+        val group = android.widget.RadioGroup(this)
+        petChoices.forEachIndexed { index, label ->
+            group.addView(android.widget.RadioButton(this).apply {
+                text = label
+                isChecked = selection() == index
+                setOnClickListener {
+                    selectPet(index)
+                    group.check(group.getChildAt(selection()).id)
+                }
+            })
+        }
+        body.addView(group)
+        body.addView(Button(this).apply {
+            text = "动作图鉴 · 115 段"
+            setOnClickListener { startActivity(Intent(this@MainActivity, PetGalleryActivity::class.java)) }
+        })
+        body.addView(text("全局与边缘陪伴需要悬浮窗权限。长按 0.6 秒播放或暂停，三击喜欢或取消喜欢，双击返回，四击逗她。拖动移位，双指缩放。素材：PC2005-cloud/dsh-pet · CC BY-NC-SA 4.0", 13f))
+        val dialog = AlertDialog.Builder(this).setTitle("大肥鱼 · 桌宠设置")
+            .setView(android.widget.ScrollView(this).apply { addView(body) })
+            .setPositiveButton("完成", null).show()
+        petGroup = group
+        dialog.setOnDismissListener { petGroup = null }
+    }
+
     private fun showAppearance() {
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(8), dp(24), dp(8)) }
         fun toggle(key: String, title: String, fallback: Boolean = true) {
@@ -471,22 +519,6 @@ class MainActivity : Activity() {
         toggle("boot", "开机动画（下次启动生效）")
         toggle("sound", "开机声音（背景始终静音）")
         toggle("background", "动态背景")
-        body.addView(Button(this).apply {
-            petLabel = this
-            text = "大肥鱼 · " + petChoices[selection()]
-            setOnClickListener {
-                AlertDialog.Builder(this@MainActivity).setTitle("桌宠显示方式")
-                    .setSingleChoiceItems(petChoices, selection()) { dialog, index ->
-                        dialog.dismiss()
-                        selectPet(index)
-                    }.show()
-            }
-        })
-        body.addView(Button(this).apply {
-            text = "动作图鉴 · 115 段"
-            setOnClickListener { startActivity(Intent(this@MainActivity, PetGalleryActivity::class.java)) }
-        })
-        body.addView(text("全局与边缘模式需要悬浮窗权限。双击返回，长按打开图鉴，双指缩放。素材：PC2005-cloud/dsh-pet · CC BY-NC-SA 4.0", 12f))
         slider("strength", "背景强度", 60)
         slider("glass", "毛玻璃透明度", 78)
         val diagnostic = text("动态背景状态：$wallpaperStatus", 12f)
@@ -495,7 +527,7 @@ class MainActivity : Activity() {
             text = "刷新背景状态"
             setOnClickListener { diagnostic.text = "动态背景状态：$wallpaperStatus" }
         })
-        AlertDialog.Builder(this).setTitle("视频与外观").setView(android.widget.ScrollView(this).apply { addView(body) }).setPositiveButton("完成", null).setOnDismissListener { petLabel = null }.show()
+        AlertDialog.Builder(this).setTitle("视频与外观").setView(android.widget.ScrollView(this).apply { addView(body) }).setPositiveButton("完成", null).show()
     }
 
     private fun confirmProfileSwitch(address: GatewayPolicy.Address, settings: AlertDialog) {
@@ -565,7 +597,7 @@ class MainActivity : Activity() {
         outState.putString("pageUrl", lastInternalUrl)
         super.onSaveInstanceState(outState)
     }
-    override fun onPause() { musicPanel?.pause(); foregroundActive = false; bootVideo?.setForeground(false); session?.setActive(false); super.onPause() }
+    override fun onPause() { closeLocalPet(); musicPanel?.pause(); foregroundActive = false; bootVideo?.setForeground(false); session?.setActive(false); super.onPause() }
     override fun onResume() {
         super.onResume()
         val requested = pendingMode

@@ -2,14 +2,23 @@
 // MAIN world has no extension/native APIs, credentials or media. Facts are display-only.
 (() => {
   installPetObserver({initiallyActive:false});
-  let active = false, floating = false;
+  let active = false, floating = false, options, lastSession;
   const send = () => {
     if (!active) return;
-    const events = window.__ocPetObserver?.drain() || [];
+    const session = document.querySelector('openclaw-app')?.sessionKey || '';
+    if (lastSession !== session) {
+      lastSession = session;
+      window.postMessage({type:'oc-pet-session',session}, location.origin);
+    }
+    const events = window.__ocPetObserver?.drain(options && {...options,
+      active: options.active && !document.hidden,
+      counts: options.session === session ? options.counts : undefined}) || [];
+    if (options) options.counts = undefined;
     if (events.length) window.postMessage({type:'oc-pet-facts', json:JSON.stringify(events)}, location.origin);
   };
   window.addEventListener('message', e => {
     if (e.source !== window || e.origin !== location.origin || e.data?.type !== 'oc-pet-control') return;
+    options = e.data.options;
     floating = e.data.floating === true;
     active = e.data.active === true && (floating || !document.hidden);
     window.__ocPetObserver?.setActive(active); send();

@@ -50,7 +50,10 @@ class PetService : Service() {
             if (task != state) { task = state; dispatch("work", state) }
             main.postDelayed(stale, 30000L)
         } }
-        fun music(playing: Boolean) { main.post { this.playing = playing; dispatch("music", playing) } }
+        internal fun currentPet(): PetWindow? = local ?: active?.overlay
+        fun music(playing: Boolean) { main.post {
+            if (playing && !this.playing) currentPet()?.count("music")
+            this.playing = playing; dispatch("music", playing) } }
         fun heart(liked: Boolean) { main.post { dispatch(if (liked) "heart" else "unlike") } }
     }
 
@@ -152,6 +155,88 @@ internal class PetWindow(
     private var touch: PetTouch? = null
     private var ready = false
     private var paused = false
+    private var bubble: android.widget.TextView? = null
+    private var session = ""
+    private var counts = JSONObject()
+    private var lastExpression = ""
+    private var latestSample = 0L
+
+    fun count(kind: String) {
+        if (session.isEmpty() || paused || SystemClock.elapsedRealtime() - latestSample > 10000L ||
+            !prefs.getBoolean("petShare", false)) return
+        counts.put(kind, (counts.optInt(kind) + 1).coerceAtMost(999))
+    }
+
+    fun sample(key: String, enabled: Boolean, share: Boolean): JSONObject {
+        val now = SystemClock.elapsedRealtime()
+        if (!enabled || key != session || now - latestSample > 10000L) {
+            dismissBubble()
+            counts = JSONObject()
+        }
+        latestSample = now
+        session = if (enabled && !paused) key else ""
+        val result = counts
+        counts = JSONObject()
+        return if (share && session.isNotEmpty()) result else JSONObject()
+    }
+
+    private fun dismissBubble() {
+        bubble?.let { runCatching { wm.removeViewImmediate(it) } }
+        bubble = null
+    }
+
+    fun express(message: JSONObject, navigate: (String) -> Unit) {
+        val pet = player ?: return
+        val key = message.optString("sessionKey")
+        val id = message.optString("id")
+        if (!ready || paused || !pet.isAttachedToWindow || key.isBlank() || key != session ||
+            id.isBlank() || id == lastExpression || message.optLong("until") <= System.currentTimeMillis()) return
+        lastExpression = id
+        val duration = message.optInt("duration", 5000).coerceIn(2000, 9000)
+        event("expression", JSONObject().put("action", message.optString("action").take(24))
+            .put("effect", message.optString("effect").take(24)).put("duration", duration))
+        dismissBubble()
+        val line = message.optString("bubble").take(60).trim()
+        if (line.isEmpty() || !prefs.getBoolean("petBubble", true)) return
+        val name = message.optString("name").ifBlank { message.optString("agentId", "Agent") }.take(20)
+        val metrics = displayContext.resources.displayMetrics
+        val dp = metrics.density
+        val label = android.widget.TextView(displayContext).apply {
+            text = "●  $name\n$line"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            maxLines = 6
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = minOf((236 * dp).toInt(), metrics.widthPixels)
+            val pad = (12 * dp).toInt()
+            setPadding(pad, pad / 2, pad, pad / 2)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.argb(235, 36, 47, 74))
+                cornerRadius = 15 * dp
+            }
+            setOnClickListener {
+                dismissBubble()
+                if (key == session && !paused) { open(); navigate(key) }
+            }
+        }
+        val anchor = pet.layoutParams as LayoutParams
+        val params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
+            anchor.type, LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT).apply {
+            token = anchor.token
+            gravity = Gravity.TOP or Gravity.LEFT
+            label.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+            x = (anchor.x + (anchor.width - label.measuredWidth) / 2)
+                .coerceIn(0, (metrics.widthPixels - label.measuredWidth).coerceAtLeast(0))
+            y = if (anchor.y > label.measuredHeight + 32 * dp) anchor.y - label.measuredHeight
+                else anchor.y + anchor.height
+        }
+        runCatching { wm.addView(label, params) }.onSuccess {
+            bubble = label
+            label.postDelayed({ if (bubble === label) dismissBubble() }, duration.toLong())
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     fun attach() {
         val layout = LayoutParams(1, 1, if (displayContext is Activity) LayoutParams.TYPE_APPLICATION_PANEL else LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -187,7 +272,15 @@ internal class PetWindow(
                 return true
             }
         }
-        val input = PetTouch(view, wm, layout, prefs, { event(it) }, open, detached)
+        val input = PetTouch(view, wm, layout, prefs, {
+            when (it) {
+                "tap" -> count("poke")
+                "pat" -> count("pat")
+                "throw" -> count("toss")
+                "drag" -> dismissBubble()
+            }
+            event(it)
+        }, open, detached)
         touch = input
         view.setOnTouchListener(input)
         wm.addView(view, layout)
@@ -197,7 +290,7 @@ internal class PetWindow(
     fun event(name: String, value: Any? = null) {
         if (!ready || (paused && name != "pause")) return
         val data = when (value) {
-            is Boolean -> value.toString()
+            is Boolean, is JSONObject -> value.toString()
             is String -> JSONObject.quote(value)
             else -> "null"
         }
@@ -217,6 +310,7 @@ internal class PetWindow(
         if (paused == shouldPause) return
         paused = shouldPause
         if (paused) {
+            dismissBubble()
             touch?.cancel()
             event("pause")
             view.visibility = View.INVISIBLE
@@ -232,6 +326,7 @@ internal class PetWindow(
     fun configure(edge: Boolean) = touch?.configure(edge)
     fun reflow() = touch?.reflow()
     fun close() {
+        dismissBubble()
         ready = false
         touch?.cancel()
         touch = null

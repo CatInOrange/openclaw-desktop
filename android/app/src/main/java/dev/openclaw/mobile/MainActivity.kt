@@ -53,6 +53,11 @@ class MainActivity : Activity() {
     private var wallpaperStatus = "等待页面扩展连接"
     private val companionPrefs by lazy { getSharedPreferences("companion", MODE_PRIVATE) }
     private val floatingPet get() = companionPrefs.getInt("mode", 0) in 1..2 && android.provider.Settings.canDrawOverlays(this)
+    private val petDeviceId by lazy {
+        companionPrefs.getString("deviceId", null) ?: java.util.UUID.randomUUID().toString().also {
+            companionPrefs.edit().putString("deviceId", it).apply()
+        }
+    }
     private var pendingMode = 0
     private var petGroup: android.widget.RadioGroup? = null
     private val petChoices = arrayOf("关闭", "仅应用内", "全局陪伴", "边缘陪伴")
@@ -373,6 +378,31 @@ class MainActivity : Activity() {
                                 "${report.optString("state").take(40)} · ${report.optString("error").take(40)} · ready=${report.optInt("ready")} · ${report.optInt("time")}s"
                         }
                         val response = JSONObject().put("allowed", allowed)
+                        if (allowed && selection() != 0 && !mainFrameFailed) {
+                            val envelope = message as JSONObject
+                            val key = envelope.optString("petSession").takeIf {
+                                it.length in 9..512 && it.matches(Regex("agent:[^:]+:.+"))
+                            }.orEmpty()
+                            val pet = PetService.currentPet()
+                            val enabled = pet != null && !companionPrefs.getBoolean("petQuiet", false)
+                            val share = enabled && companionPrefs.getBoolean("petShare", false)
+                            val counts = pet?.sample(key, enabled, share)
+                            if (enabled) {
+                                response.put("petBridge", JSONObject()
+                                    .put("enabled", true).put("platform", "android")
+                                    .put("active", foregroundActive).put("deviceId", petDeviceId)
+                                    .put("session", key).put("share", share).put("counts", counts))
+                                envelope.optJSONObject("petExpression")?.let { item ->
+                                    pet?.express(item) { targetKey ->
+                                        if (!isDestroyed && !isFinishing && session === gecko && gateway == current) {
+                                            val targetUri = Uri.parse(current.url).buildUpon()
+                                                .appendQueryParameter("session", targetKey).build().toString()
+                                            gecko.loadUri(targetUri)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if (allowed) response.put("enabled", appearance.getBoolean("background", true))
                             .put("active", foregroundActive && bootVideo == null && !mainFrameFailed)
                             .put("petEnabled", false)
@@ -480,6 +510,20 @@ class MainActivity : Activity() {
             })
         }
         body.addView(group)
+        fun option(key: String, label: String, initial: Boolean) {
+            body.addView(android.widget.CheckBox(this).apply {
+                text = label
+                isChecked = companionPrefs.getBoolean(key, initial)
+                setOnCheckedChangeListener { _, checked ->
+                    companionPrefs.edit().putBoolean(key, checked).apply()
+                    PetService.currentPet()?.sample("", false, false)
+                }
+            })
+        }
+        option("petQuiet", "免打扰 · 停止 Agent 表情、气泡及互动分享", false)
+        option("petBubble", "显示 Agent 文字气泡（悬浮时其他应用上方可见）", true)
+        option("petShare", "向当前会话分享摸头、戳、甩飞和播放次数", false)
+        body.addView(text("需 Gateway 启用桌宠桥接。点击气泡返回会话。互动统计默认关闭，开启后仅汇总次数，最多保留十分钟。", 13f))
         body.addView(Button(this).apply {
             text = "动作图鉴 · 115 段"
             setOnClickListener { startActivity(Intent(this@MainActivity, PetGalleryActivity::class.java)) }

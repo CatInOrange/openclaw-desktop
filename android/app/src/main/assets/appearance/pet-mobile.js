@@ -83,12 +83,25 @@
   globalThis.ocApplyPetSettings=value=>{
     const previous = settings.floatingPet;
     settings=value||{};const next=Boolean(settings.allowed&&(settings.floatingPet||(settings.petEnabled&&settings.active&&!document.hidden)));
-    if(next!==enabled||previous!==settings.floatingPet){enabled=next;state=createPetState();opened=false;window.postMessage({type:'oc-pet-control',active:enabled,floating:!!settings.floatingPet},location.origin);}
+    if(next!==enabled||previous!==settings.floatingPet){enabled=next;state=createPetState();opened=false;}
+    if (next || previous || settings.floatingPet) {
+      window.postMessage({type:'oc-pet-control',active:enabled,floating:!!settings.floatingPet,
+        options:settings.petBridge},location.origin);
+    }
     render();
   };
   window.addEventListener('message',e=>{
+    if(enabled && e.source===window && e.origin===location.origin && e.data?.type==='oc-pet-session'){
+      globalThis.ocPetSession=String(e.data.session||'').slice(0,512);
+      globalThis.ocPetExpression=null;
+      return;
+    }
     if(!enabled||e.source!==window||e.origin!==location.origin||e.data?.type!=='oc-pet-facts'||typeof e.data.json!=='string'||e.data.json.length>2000000)return;
-    try{const events=JSON.parse(e.data.json);if(!Array.isArray(events))return;for(const event of events.slice(0,4096)){if(event.type==='notice')notice=String(event.message||'').slice(0,200);else applyPetEvent(state,event);}render();}catch{/* unsupported facts remain unknown */}
+    try{const events=JSON.parse(e.data.json);if(!Array.isArray(events))return;for(const event of events.slice(0,4096)){if(event.type==='expression'){
+      const x=event.value;
+      if(settings.petBridge?.enabled && x?.sessionKey===globalThis.ocPetSession && JSON.stringify(x).length<4096)
+        globalThis.ocPetExpression=x;
+    }else if(event.type==='notice')notice=String(event.message||'').slice(0,200);else applyPetEvent(state,event);}render();}catch{/* unsupported facts remain unknown */}
   });
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&!settings.floatingPet){enabled=false;state=createPetState();window.postMessage({type:'oc-pet-control',active:false},location.origin);render();}});
   window.visualViewport?.addEventListener('resize',render);

@@ -5,7 +5,9 @@ globalThis.createDirector = function (routine, play, spark) {
   const work = new Set(['working', 'waiting', 'thinking', 'result', 'error', 'success']);
   const alternate = { working: id(112), thinking: id(80) };
   let status = 'idle', clip = 'idle', mode = 'daily', musicOn = false, taps = [], collided = false;
+  let expiry;
   function show(action, kind) {
+    clearTimeout(expiry);
     clip = action;
     mode = kind;
     play(action, kind);
@@ -16,6 +18,7 @@ globalThis.createDirector = function (routine, play, spark) {
   }
   function ended() {
     if (mode === 'moving') return show(clip, mode);
+    if (mode === 'expression') return play(clip, mode);
     if (mode === 'reaction') return restore();
     if (mode === 'work') {
       if (status === 'success' || status === 'error') {
@@ -34,7 +37,18 @@ globalThis.createDirector = function (routine, play, spark) {
         const state = work.has(value) ? value : 'idle';
         if (status === state) return;
         status = state;
-        if (mode !== 'moving') restore();
+        if (mode !== 'moving' && mode !== 'expression') restore();
+        return;
+      }
+      case 'expression': {
+        const clips = {happy:84, shy:83, angry:81, confused:2, celebrate:59, sleep:91, wave:82, surprise:104, sad:55, dance:26, think:80};
+        if (mode === 'moving' || !Object.hasOwn(clips, value.action)) return;
+        const effects = {heart:'♥', spark:'✦', sweat:'◢', question:'?', confetti:'✧', sleep:'Zz', music:'♫', none:''};
+        const effect = Object.hasOwn(effects,value.effect) ? value.effect :
+          ({happy:'heart', shy:'heart', celebrate:'confetti', sleep:'sleep', dance:'music', confused:'question', sad:'sweat'}[value.action] || 'spark');
+        if (effects[effect]) spark(effects[effect]);
+        show(id(clips[value.action]), 'expression');
+        expiry = setTimeout(restore, Math.max(2000, Math.min(9000, value.duration || 5000)));
         return;
       }
       case 'music':

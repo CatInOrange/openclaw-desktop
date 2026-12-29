@@ -21,7 +21,7 @@ import java.io.File
 internal class MusicPanel(private val activity: Activity, toolbar: LinearLayout) {
     private fun dp(value: Int) = (value * activity.resources.displayMetrics.density).toInt()
     private val handler = Handler(Looper.getMainLooper())
-    private val play = ToolbarIcon.button(activity, ToolbarIcon.Kind.PLAY, "播放") { send("toggle"); if (!MusicService.state.authenticated) show() }
+    private val play = ToolbarIcon.button(activity, ToolbarIcon.Kind.PLAY, "播放") { send("toggle") }
     private val heart = ToolbarIcon.button(activity, ToolbarIcon.Kind.HEART, "喜欢当前歌曲") { send("like") }
     private var dialog: AlertDialog? = null
     private var loginUi: ((MusicService.State) -> Unit)? = null
@@ -38,8 +38,9 @@ internal class MusicPanel(private val activity: Activity, toolbar: LinearLayout)
         render(MusicService.state)
     }
     private fun send(action: String, phone: String = "", code: String = "") { MusicService.send(activity, action, phone, code) }
-    fun resume() { MusicService.listeners.add(listener); render(MusicService.state) }
-    fun pause() { MusicService.listeners.remove(listener) }
+    private val loginRequest: () -> Unit = { show() }
+    fun resume() { MusicService.loginRequests.add(loginRequest); MusicService.listeners.add(listener); render(MusicService.state) }
+    fun pause() { MusicService.loginRequests.remove(loginRequest); MusicService.listeners.remove(listener) }
     fun destroy() { pause(); dialog?.dismiss(); dialog = null; handler.removeCallbacksAndMessages(null) }
     private fun render(state: MusicService.State) {
         play.setImageDrawable(ToolbarIcon(activity, if (state.playing) ToolbarIcon.Kind.PAUSE else ToolbarIcon.Kind.PLAY))

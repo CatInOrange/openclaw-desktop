@@ -18,4 +18,12 @@ class MusicPolicyTest {
         assertFalse(MusicPolicy.advance(true, true, 1, 1, 2, 3))
         assertFalse(MusicPolicy.advance(false, true, 1, 1, 2, 2))
     }
+
+    @org.junit.Test fun heartFields() {
+        for (liked in listOf(true, false)) {
+            org.junit.Assert.assertEquals(mapOf("trackId" to "4000000000", "like" to liked.toString(),
+                "time" to "3", "csrf_token" to "token"), MusicPolicy.heartForm(4000000000L, liked, "token"))
+        }
+        org.junit.Assert.assertTrue(runCatching { MusicPolicy.heartForm(1L, true, " ") }.isFailure)
+    }
 }

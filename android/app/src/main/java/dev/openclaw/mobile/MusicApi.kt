@@ -44,7 +44,12 @@ internal class MusicApi {
         val header = JSONObject().put("os", "pc").put("appver", "3.1.17.204416").put("osver", "Microsoft-Windows-10-Professional-build-19045-64bit")
             .put("channel", "netease").put("__csrf", cookies["__csrf"] ?: "").put("requestId", "${System.currentTimeMillis()}_0001")
         listOf("MUSIC_U", "MUSIC_A", "NMTID").forEach { cookies[it]?.let { value -> header.put(it, value) } }
-        if (web) {
+        val heart = path == "/api/song/like"
+        if (heart) {
+            require(web && authenticated)
+            envelope = MusicPolicy.heartForm(data.getLong("trackId"), data.getBoolean("like"), cookies["__csrf"])
+            endpoint = "https://music.163.com/api/song/like"
+        } else if (web) {
             data.put("csrf_token", cookies["__csrf"] ?: "")
             envelope = MusicCrypto.weapi(data.toString()); endpoint = "https://music.163.com/weapi/" + path.removePrefix("/api/")
         } else {
@@ -53,6 +58,7 @@ internal class MusicApi {
         }
         val connection = URL(endpoint).openConnection() as HttpURLConnection
         connection.instanceFollowRedirects = false; connection.connectTimeout = 15000; connection.readTimeout = 20000
+        if (heart) connection.setRequestProperty("Origin", "https://music.163.com")
         connection.requestMethod = "POST"; connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
         connection.setRequestProperty("Referer", "https://music.163.com/")
@@ -61,7 +67,7 @@ internal class MusicApi {
         try {
             connection.outputStream.use { out -> out.write(envelope.entries.joinToString("&") { "${it.key}=${encode(it.value)}" }.toByteArray()) }
             val response = connection.responseCode
-            if (path == "/api/radio/like" && response != 200) throw MusicHttpError(response)
+            if (heart && response != 200) throw MusicHttpError(response)
             require(response == 200 || (response == 400 && path in setOf("/api/w/login/cellphone", "/api/sms/captcha/sent"))) { "音乐网络请求失败，请稍后重试" }
             val result = (if (response == 200) connection.inputStream else checkNotNull(connection.errorStream)).use { input ->
                 val output = java.io.ByteArrayOutputStream(); val buffer = ByteArray(65536)

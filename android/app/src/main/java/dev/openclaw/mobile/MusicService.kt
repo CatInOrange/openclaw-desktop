@@ -19,6 +19,7 @@ class MusicService : Service() {
         val message: String = "点击播放，开启心动模式", val qr: String = "", val nickname: String = "")
     companion object {
         @Volatile var state = State(); private set
+        val loginRequests = CopyOnWriteArraySet<() -> Unit>()
         val listeners = CopyOnWriteArraySet<(State) -> Unit>()
         fun send(context: Context, command: String, phone: String = "", code: String = "") {
             val intent = Intent(context, MusicService::class.java).setAction(command).putExtra("phone", phone).putExtra("code", code).putExtra("trackId", state.id)
@@ -133,7 +134,11 @@ class MusicService : Service() {
                     }
                     "like" -> if (target != 0L && target == state.id && authenticated) syncHeart(target)
                     "toggle", "play", "next" -> {
-                        if (!playlistReady && !authenticate()) { login(); return@execute }
+                        if (!playlistReady && !authenticate()) {
+                            if (action == "toggle") promptLogin()
+                            login()
+                            return@execute
+                        }
                         if (action == "toggle" && state.playing) pause()
                         else if (action != "next" && state.id != 0L && ready) resume(epoch)
                         else { failures = 0; next(epoch) }
@@ -142,6 +147,10 @@ class MusicService : Service() {
             } catch (error: Exception) {
                 if (api.cookie.isEmpty() && action !in listOf("sms", "smsLogin")) resetSession()
                 if (action in listOf("toggle", "play", "next")) pause()
+                if (action == "toggle") {
+                    if (api.cookie.isEmpty() && !authenticated) promptLogin()
+                    else main.post { if (alive) android.widget.Toast.makeText(this, "播放失败，请展开音乐面板查看详情", android.widget.Toast.LENGTH_LONG).show() }
+                }
                 // Only our own fixed messages, never upstream URLs/cookies/errors.
                 val message = if (error is IllegalArgumentException || error is IllegalStateException) error.message?.takeIf { it.any { c -> c.code > 127 } } else null
                 emit { current -> current.copy(authenticated = authenticated, message = message ?: "音乐网络请求失败，请稍后重试") }
@@ -198,9 +207,10 @@ class MusicService : Service() {
         emit { it.copy(liked = desired, message = "正在同步红心…") }
         var reason = "网络或响应异常"
         val code = try {
-            val data = JSONObject().put("alg", "itembased").put("trackId", target).put("like", desired).put("time", "3")
-            request("/api/radio/like", data, true).optInt("code", -1).also { reason = "返回码 $it" }
+            val data = JSONObject().put("trackId", target).put("like", desired)
+            request("/api/song/like", data, true).optInt("code", -1).also { reason = "返回码 $it" }
         } catch (e: Exception) {
+            if (e is IllegalArgumentException) reason = "请重新登录以补全校验信息"
             if (e is MusicHttpError) reason = "HTTP ${e.status}"
             null
         }
@@ -233,6 +243,9 @@ class MusicService : Service() {
         check(cookie.contains("MUSIC_U=")) { "登录未返回会话，请重新登录" }
         api.cookie = cookie; loginGeneration++
         check(authenticate()) { "登录会话无效，请重试" }
+    }
+    private fun promptLogin() {
+        main.post { if (alive && !state.authenticated) loginRequests.forEach { it() } }
     }
     private fun login() {
         val token = ++loginGeneration

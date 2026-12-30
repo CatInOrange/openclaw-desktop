@@ -263,7 +263,7 @@ internal class PetWindow(
         val params = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
             anchor.type, LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT).apply {
-            token = anchor.token
+            this.token = anchor.token
             gravity = Gravity.TOP or Gravity.LEFT
             label.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
             x = (anchor.x + (anchor.width - label.measuredWidth) / 2)

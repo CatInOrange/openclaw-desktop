@@ -152,6 +152,7 @@ internal class PetWindow(
     private val prefs = displayContext.getSharedPreferences("companion", Context.MODE_PRIVATE)
     private val wm by lazy { displayContext.getSystemService(WindowManager::class.java) }
     private var player: WebView? = null
+    val quick = QuickChat(displayContext, { player }, open)
     var blockedScreenRequests = 0L
         private set
     private var touch: PetTouch? = null
@@ -328,7 +329,7 @@ internal class PetWindow(
                 "drag" -> dismissBubble()
             }
             event(it)
-        }, open, detached)
+        }, { quick.show() }, detached)
         touch = input
         view.setOnTouchListener(input)
         wm.addView(view, layout)
@@ -358,6 +359,7 @@ internal class PetWindow(
         if (paused == shouldPause) return
         paused = shouldPause
         if (paused) {
+            quick.reset()
             dismissBubble()
             touch?.cancel()
             event("pause")
@@ -374,6 +376,7 @@ internal class PetWindow(
     fun configure(edge: Boolean) = touch?.configure(edge)
     fun reflow() = touch?.reflow()
     fun close() {
+        quick.reset()
         dismissBubble()
         ready = false
         touch?.cancel()

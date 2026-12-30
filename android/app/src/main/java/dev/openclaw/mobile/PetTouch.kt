@@ -120,7 +120,7 @@ internal class PetTouch(
     private var patDirection = 0
     private val tap = Runnable {
         when (taps) {
-            2 -> open()
+            2 -> music("toggle")
             3 -> music("like")
             else -> repeat(taps) { event("tap") }
         }
@@ -150,7 +150,7 @@ internal class PetTouch(
         if (gesture == Touch.PRESS) {
             gesture = Touch.CONSUMED
             taps = 0
-            music("toggle")
+            open()
         }
     }
 

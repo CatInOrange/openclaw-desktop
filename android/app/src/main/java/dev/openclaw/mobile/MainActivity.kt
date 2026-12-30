@@ -244,6 +244,7 @@ class MainActivity : Activity() {
     }
 
     private fun beginPage(url: String?) {
+        PetService.currentPet()?.quick?.reset()
         val address = gateway ?: return
         if (url == null || url == "about:blank" || url.startsWith("chrome-error:")) return
         if (GatewayPolicy.navigation(url, address.url) != GatewayPolicy.Navigation.INTERNAL) {
@@ -386,6 +387,11 @@ class MainActivity : Activity() {
                                 it.length in 9..512 && it.matches(Regex("agent:[^:]+:.+"))
                             }.orEmpty()
                             val pet = PetService.currentPet()
+                            pet?.quick?.navigate = { target ->
+                                if (!isDestroyed && session === gecko && gateway == current) {
+                                    gecko.loadUri(Uri.parse(current.url).buildUpon().appendQueryParameter("session", target).build().toString())
+                                }
+                            }
                             val enabled = pet != null && !companionPrefs.getBoolean("petQuiet", false)
                             val share = enabled && companionPrefs.getBoolean("petShare", false)
                             bridgeHealth = when (envelope.optString("health")) {
@@ -401,6 +407,7 @@ class MainActivity : Activity() {
                             val counts = pet?.sample(key, enabled, share)
                             if (enabled) {
                                 response.put("petBridge", JSONObject()
+                                    .put("quick", pet?.quick?.exchange(envelope.optJSONObject("quickResult")))
                                     .put("enabled", true).put("platform", "android")
                                     .put("active", foregroundActive).put("deviceId", petDeviceId)
                                     .put("played", pet?.lastExpression).put("session", key).put("share", share).put("counts", counts))
@@ -540,7 +547,7 @@ class MainActivity : Activity() {
             text = "动作图鉴 · 115 段"
             setOnClickListener { startActivity(Intent(this@MainActivity, PetGalleryActivity::class.java)) }
         })
-        body.addView(text("全局与边缘陪伴需要悬浮窗权限。长按 0.6 秒播放或暂停，三击喜欢或取消喜欢，双击返回，四击逗她。拖动移位，双指缩放。素材：PC2005-cloud/dsh-pet · CC BY-NC-SA 4.0", 13f))
+        body.addView(text("全局与边缘陪伴需要悬浮窗权限。长按快捷聊天，点头像进入主会话，双击播放或暂停，三击喜欢或取消喜欢，四击逗她。拖动移位，双指缩放。素材：PC2005-cloud/dsh-pet · CC BY-NC-SA 4.0", 13f))
         val diagnostic = text("", 14f)
         body.addView(diagnostic)
         val testButton = Button(this).apply { text = "本地测试 · 挥手、爱心和气泡" }

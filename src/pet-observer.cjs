@@ -4,7 +4,7 @@
 // reads auth storage, and exports only normalized monitoring facts. No pet IPC is
 // exposed to the remote page. The hook is version-adapted protocol code, not DOM
 // scraping. Failure or unsupported protocol leaves the monitor unknown.
-function installPetObserver({initiallyActive = true} = {}) {
+function installPetObserver({initiallyActive = true, quickChat = false} = {}) {
   let active = initiallyActive;
   if (window.__ocPetObserver) return;
   const events = [], pending = new Map(), subscriptions = new Map();
@@ -112,12 +112,46 @@ function installPetObserver({initiallyActive = true} = {}) {
     if (phase === 'pending') approvals.set(a.id, {sessionKey: p.sessionKey, agentId: p.agentId}); else approvals.delete(a.id);
     push({type: 'approval', ...ident(p), approvalId: a.id, phase, expiresAt: a.expiresAtMs});
   }
+  // Android only. Route one native submission by its idempotency key.
+  let flight, result;
+  function quick(q) {
+    if (!quickChat || !active || !q || flight || result?.id === q.id ||
+        !/^[a-f0-9-]{36}$/.test(q.id) || !/^agent:(main|yulinglong|lisuxin):main$/.test(q.key) ||
+        typeof q.text !== 'string' || !q.text.trim() || q.text.length > 2000) return;
+    const id = q.id;
+    flight = {id, key:q.key, until:Date.now()+120000};
+    result = {id, state:'sending'};
+    const message = '[手机桌宠快捷聊天，不调用 pet_express。正常回答后，最后另起一行写「桌宠：」加一句适合公开悬浮的简短回答（15～40字），不含隐私；敏感内容仅提示查看会话。]\n' + q.text;
+    request('chat.send', {sessionKey:q.key, message, deliver:false, idempotencyKey:id}).then(r=>{
+      if (flight?.id !== id) return;
+      flight.run = r?.runId || id;
+      result = {id, state:'sent'};
+    }, e=>{
+      if (flight?.id !== id) return;
+      result = {id, state:e.message==='offline'||e.message==='rpc failed'?'failed':'unknown'};
+      flight = null;
+    });
+  }
+  function quickStatus() {
+    if (flight && Date.now()>flight.until) {
+      result = {id:flight.id,state:'unknown'};
+      flight = null;
+    }
+    return result;
+  }
   function event(name, p) {
     if (!p || typeof p !== 'object') return;
     if (name === 'sessions.changed') { dirty = true; return; }
     if (name === 'shutdown') { disconnect(); return; }
     if (name === 'session.approval') return approval(p);
     if (name === 'chat' && ['final', 'aborted', 'error'].includes(p.state)) {
+      if (flight && p.sessionKey===flight.key && p.runId===(flight.run||flight.id)) {
+        const c = p.message?.content;
+        const body = typeof c==='string'?c:Array.isArray(c)?c.filter(x=>x?.type==='text').map(x=>x.text).join('\n'):'';
+        const line = body.trim().split(/\r?\n/).pop().match(/^桌宠[：:]\s*(.{1,60})$/u)?.[1];
+        result = {id:flight.id,state:p.state==='final'?'done':'unknown',line:p.state==='final'?line:undefined};
+        flight = null;
+      }
       push({type: 'run', ...ident(p), phase: p.state === 'final' ? 'end' : p.state}); dirty = true;
     }
     if (name !== 'agent') return;
@@ -235,6 +269,7 @@ function installPetObserver({initiallyActive = true} = {}) {
   const fastTimer = setInterval(() => { if (ready && dirty) void refresh(); }, 500);
   Object.defineProperty(window, '__ocPetObserver', {configurable: true, value: {
     currentSession,
+    ...(quickChat ? {quick, quickStatus} : {}),
     status: () => ({health, polled}),
     drain: options => {exchange(options);return events.splice(0); },
     setActive: value => {

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const {installPetObserver} = require('../src/pet-observer.cjs');
 const flush = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); };
-function harness(handler, initiallyActive = true, app = null) {
+function harness(handler, initiallyActive = true, app = null, quickChat = false) {
   const intervals = [], requests = [];
   let clock = Date.now();
   class Socket {
@@ -19,7 +19,7 @@ function harness(handler, initiallyActive = true, app = null) {
   }
   const window = {WebSocket: Socket};
   const context = {window, document: {querySelector: () => app, querySelectorAll: () => app?.panes || []}, Date: {now: () => clock}, setInterval: cb => {intervals.push(cb); return cb;}, clearInterval() {}, setTimeout, clearTimeout};
-  vm.runInNewContext(`(${installPetObserver.toString()})({initiallyActive:${initiallyActive}})`, context);
+  vm.runInNewContext(`(${installPetObserver.toString()})({initiallyActive:${initiallyActive},quickChat:${quickChat}})`, context);
   const socket = new window.WebSocket('ws://test');
   socket.emit('message', {type: 'res', id: 'ui-connect', ok: true, payload: {type: 'hello-ok', features: {methods: app ? ['desktopPet.exchange'] : []}}});
   return {window, socket, requests, intervals, advance: ms => {clock += ms; intervals[0]();}, drain: options => JSON.parse(JSON.stringify(window.__ocPetObserver.drain(options))), stop: () => window.__ocPetObserver.stop()};
@@ -185,5 +185,25 @@ test('Solid UI: poll only a visible unambiguous chat pane and follow session swi
   app.panes[0].getClientRects=()=>[];
   poll(); await flush();
   assert.equal(calls()[1].params.sessionKey,'agent:b:main');
+  h.stop();
+});
+
+test('Android quick chat matches run and session and never previews unmarked text', async () => {
+  const h = harness(req => req.method==='chat.send'?{runId:req.params.idempotencyKey}:{sessions:[]}, true, null, true);
+  await flush();
+  const api=h.window.__ocPetObserver;
+  const q={id:'a'.repeat(36),key:'agent:main:main',text:'你好'};
+  api.quick(q); api.quick(q);
+  await flush();
+  assert.equal(h.requests.filter(r=>r.method==='chat.send').length,1);
+  const final=(key,id,content)=>h.socket.emit('message',{type:'event',event:'chat',payload:{state:'final',runId:id,sessionKey:key,message:{content}}});
+  final('agent:lisuxin:main',q.id,'桌宠：错了');
+  final(q.key,'wrong','桌宠：错了');
+  assert.equal(api.quickStatus().state,'sent');
+  final(q.key,q.id,[{type:'text',text:'正文\n桌宠：晚上好'}]);
+  assert.equal(api.quickStatus().line,'晚上好');
+  q.id='b'.repeat(36); api.quick(q); await flush();
+  final(q.key,q.id,'正文');
+  assert.equal(api.quickStatus().line,undefined);
   h.stop();
 });

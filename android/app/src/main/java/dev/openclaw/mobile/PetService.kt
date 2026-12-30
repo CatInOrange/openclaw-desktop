@@ -158,7 +158,19 @@ internal class PetWindow(
     private var bubble: android.widget.TextView? = null
     private var session = ""
     private var counts = JSONObject()
-    private var lastExpression = ""
+    var lastExpression = ""
+        private set
+    var playback = "尚未收到表情"
+        private set
+    private var attempt = 0
+    private var busyUntil = 0L
+    private fun stamp() = android.text.format.DateFormat.format("HH:mm:ss", System.currentTimeMillis()).toString()
+
+    fun preview() {
+        express(JSONObject().put("action","wave").put("effect","heart").put("name","大肥鱼")
+            .put("bubble","本地测试 · 你好呀！").put("until",System.currentTimeMillis()+9000)
+            .put("id","preview").put("sessionKey",session), local = true) {}
+    }
     private var latestSample = 0L
 
     fun count(kind: String) {
@@ -185,16 +197,44 @@ internal class PetWindow(
         bubble = null
     }
 
-    fun express(message: JSONObject, navigate: (String) -> Unit) {
+    fun express(message: JSONObject, local: Boolean = false, navigate: (String) -> Unit) {
         val pet = player ?: return
         val key = message.optString("sessionKey")
         val id = message.optString("id")
-        if (!ready || paused || !pet.isAttachedToWindow || key.isBlank() || key != session ||
-            id.isBlank() || id == lastExpression || message.optLong("until") <= System.currentTimeMillis()) return
-        lastExpression = id
+        if (!local && id == lastExpression) return
+        val source = if (local) "本地测试" else "收到表情"
+        val reason = when {
+            !ready || !pet.isAttachedToWindow -> "播放器未就绪"
+            paused -> "已暂停"
+            !local && (key.isBlank() || key != session) -> "会话不匹配"
+            id.isBlank() || message.optLong("until") <= System.currentTimeMillis() -> "消息已过期"
+            else -> null
+        }
+        if (reason != null) { playback = "${stamp()} $source · $reason"; return }
+        if (SystemClock.elapsedRealtime() < busyUntil) return
+        val token = ++attempt
+        busyUntil = SystemClock.elapsedRealtime() + 3000
+        playback = "${stamp()} $source · 等待播放"
         val duration = message.optInt("duration", 5000).coerceIn(2000, 9000)
         event("expression", JSONObject().put("action", message.optString("action").take(24))
-            .put("effect", message.optString("effect").take(24)).put("duration", duration))
+            .put("token", token).put("effect", message.optString("effect").take(24)).put("duration", duration))
+        fun verify(left: Int) {
+            if (player !== pet || attempt != token) return
+            pet.evaluateJavascript("window.petPlayed") { result ->
+                if (player !== pet || attempt != token) return@evaluateJavascript
+                if (!local && session != key) {
+                    playback = "${stamp()} $source · 会话已切换"
+                } else if (result == token.toString()) {
+                    if (!local) lastExpression = id
+                    playback = "${stamp()} $source · 已开始播放"
+                } else if (left > 0) {
+                    pet.postDelayed({ verify(left - 1) }, 180)
+                    return@evaluateJavascript
+                } else playback = "${stamp()} $source · 播放未确认"
+                busyUntil = 0L
+            }
+        }
+        pet.postDelayed({ verify(12) }, 120)
         dismissBubble()
         val line = message.optString("bubble").take(60).trim()
         if (line.isEmpty() || !prefs.getBoolean("petBubble", true)) return
@@ -216,7 +256,7 @@ internal class PetWindow(
             }
             setOnClickListener {
                 dismissBubble()
-                if (key == session && !paused) { open(); navigate(key) }
+                if (!local && key == session && !paused) { open(); navigate(key) }
             }
         }
         val anchor = pet.layoutParams as LayoutParams

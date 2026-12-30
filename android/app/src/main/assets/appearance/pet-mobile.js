@@ -91,6 +91,11 @@
     render();
   };
   window.addEventListener('message',e=>{
+    if(enabled && e.source===window && e.origin===location.origin && e.data?.type==='oc-pet-health'){
+      globalThis.ocHealth=String(e.data.health).slice(0,16);
+      globalThis.ocPoll=Number(e.data.polled)||0;
+      return;
+    }
     if(enabled && e.source===window && e.origin===location.origin && e.data?.type==='oc-pet-session'){
       globalThis.ocPetSession=String(e.data.session||'').slice(0,512);
       globalThis.ocPetExpression=null;

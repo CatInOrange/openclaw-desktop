@@ -59,6 +59,8 @@ class MainActivity : Activity() {
         }
     }
     private var pendingMode = 0
+    private var bridgeHealth = "等待连接"
+    private var lastPoll = 0L
     private var petGroup: android.widget.RadioGroup? = null
     private val petChoices = arrayOf("关闭", "仅应用内", "全局陪伴", "边缘陪伴")
     private fun selection() = when {
@@ -386,12 +388,22 @@ class MainActivity : Activity() {
                             val pet = PetService.currentPet()
                             val enabled = pet != null && !companionPrefs.getBoolean("petQuiet", false)
                             val share = enabled && companionPrefs.getBoolean("petShare", false)
+                            bridgeHealth = when (envelope.optString("health")) {
+                                "online" -> "已连接"
+                                "error" -> "请求失败，自动重试中"
+                                "session" -> "等待有效会话"
+                                "offline" -> "等待网关连接"
+                                "connecting" -> "连接中"
+                                "disabled" -> "未启用"
+                                else -> "等待页面响应"
+                            }
+                            lastPoll = envelope.optLong("polled")
                             val counts = pet?.sample(key, enabled, share)
                             if (enabled) {
                                 response.put("petBridge", JSONObject()
                                     .put("enabled", true).put("platform", "android")
                                     .put("active", foregroundActive).put("deviceId", petDeviceId)
-                                    .put("session", key).put("share", share).put("counts", counts))
+                                    .put("played", pet?.lastExpression).put("session", key).put("share", share).put("counts", counts))
                                 envelope.optJSONObject("petExpression")?.let { item ->
                                     pet?.express(item) { targetKey ->
                                         if (!isDestroyed && !isFinishing && session === gecko && gateway == current) {
@@ -529,11 +541,36 @@ class MainActivity : Activity() {
             setOnClickListener { startActivity(Intent(this@MainActivity, PetGalleryActivity::class.java)) }
         })
         body.addView(text("全局与边缘陪伴需要悬浮窗权限。长按 0.6 秒播放或暂停，三击喜欢或取消喜欢，双击返回，四击逗她。拖动移位，双指缩放。素材：PC2005-cloud/dsh-pet · CC BY-NC-SA 4.0", 13f))
+        val diagnostic = text("", 14f)
+        body.addView(diagnostic)
+        val testButton = Button(this).apply { text = "本地测试 · 挥手、爱心和气泡" }
+        body.addView(testButton)
         val dialog = AlertDialog.Builder(this).setTitle("大肥鱼 · 桌宠设置")
             .setView(android.widget.ScrollView(this).apply { addView(body) })
             .setPositiveButton("完成", null).show()
         petGroup = group
-        dialog.setOnDismissListener { petGroup = null }
+        val refresh = object : Runnable {
+            override fun run() {
+                val pet = PetService.currentPet()
+                val age = (System.currentTimeMillis() - lastPoll).coerceAtLeast(0L) / 1000
+                val state = when {
+                    pet == null -> "请先开启桌宠"
+                    companionPrefs.getBoolean("petQuiet", false) -> "免打扰"
+                    lastPoll > 0 && age > 10 && bridgeHealth == "已连接" -> "轮询中断"
+                    else -> bridgeHealth
+                }
+                val poll = if (lastPoll > 0) "${age} 秒前" else "暂无"
+                diagnostic.text = "桥接：$state · 上次成功轮询：$poll\n${pet?.playback.orEmpty()}"
+                testButton.isEnabled = pet != null
+                diagnostic.postDelayed(this, 1000)
+            }
+        }
+        refresh.run()
+        testButton.setOnClickListener {
+            dialog.dismiss()
+            PetService.currentPet()?.preview()
+        }
+        dialog.setOnDismissListener { diagnostic.removeCallbacks(refresh); petGroup = null }
     }
 
     private fun showAppearance() {

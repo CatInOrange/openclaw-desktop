@@ -11,6 +11,7 @@
       const petExpression = globalThis.ocPetExpression;
       globalThis.ocPetExpression = null;
       const wire = await browser.runtime.sendNativeMessage('appearance', {type: 'settings', status,
+        health: globalThis.ocHealth || '', polled: globalThis.ocPoll || 0,
         petSession: globalThis.ocPetSession || '', petExpression, petAction: globalThis.ocPetAction || 'unknown'});
       stage = 'settings-decode';
       const settings = typeof wire === 'string' ? JSON.parse(wire) : wire;

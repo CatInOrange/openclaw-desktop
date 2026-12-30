@@ -10,8 +10,10 @@ function installPetObserver({initiallyActive = true} = {}) {
   const events = [], pending = new Map(), subscriptions = new Map();
   let bridge = false, exchanging = false, nextExchange = 0, batch = {}, channel = '', pendingExpression;
   const delivered = new Map();
+  let health = 'offline', polled = 0;
   function exchange(options) {
-    const enabled = ready && active && bridge && options?.enabled && options.deviceId;
+    const mobile = options?.platform === 'android';
+    const enabled = ready && active && (bridge || mobile) && options?.enabled && options.deviceId;
     const current = enabled && document.querySelector('openclaw-app')?.sessionKey;
     const sessionKey = typeof current === 'string' && /^agent:[^:]+:.+/.test(current) ? current : '';
     const next = sessionKey && JSON.stringify([options.deviceId, sessionKey]);
@@ -20,19 +22,31 @@ function installPetObserver({initiallyActive = true} = {}) {
       channel = next; batch = {}; pendingExpression = null; nextExchange = 0;
       if (options?.platform === 'windows') push({type: 'bridge-session', sessionKey});
     }
-    if (!channel) return;
+    if (!channel) {
+      health = !ready ? 'offline' : !enabled ? 'disabled' : 'session';
+      polled = 0;
+      return;
+    }
+    if (changed) { health = 'connecting'; polled = 0; }
     const now = Date.now();
     for (const [key, entry] of delivered) if (entry.until <= now) delivered.delete(key);
-    // Only acknowledge on the drain that hands a still-current event to the host.
+    // Android may drop a handoff during a WebView transition. Retry until playback.
+    const receipt = delivered.get(channel);
+    if (mobile && receipt?.waiting && options.session === sessionKey && options.played === receipt.waiting) {
+      receipt.ack = receipt.waiting;
+      receipt.seen.add(receipt.waiting);
+      receipt.waiting = null;
+    }
     const x = pendingExpression;
     pendingExpression = null;
     if (x && x.until > now && x.sessionKey === sessionKey && typeof x.id === 'string' && x.id) {
       let entry = delivered.get(channel);
       if (!entry) delivered.set(channel, entry = {seen: new Set()});
-      entry.ack = x.id;
+      if (mobile) entry.waiting = x.id;
+      else entry.ack = x.id;
       entry.until = now + 60000;
       if (!entry.seen.has(x.id)) {
-        entry.seen.add(x.id);
+        if (!mobile) entry.seen.add(x.id);
         push({type: 'expression', value: x});
       }
     }
@@ -51,9 +65,15 @@ function installPetObserver({initiallyActive = true} = {}) {
       sessionKey, ack: delivered.get(channel)?.ack, ...(Object.keys(batch).length ? {counts: batch} : {})};
     batch = {};
     request('desktopPet.exchange', payload).then(r => {
-      if (generation === epoch && next === channel) pendingExpression = r?.expression;
+      if (generation === epoch && next === channel) {
+        pendingExpression = r?.expression;
+        health = 'online'; polled = Date.now();
+      }
     }).catch(() => {
-      if (generation === epoch && next === channel) nextExchange = Date.now() + 60000;
+      if (generation === epoch && next === channel) {
+        health = 'error';
+        nextExchange = Date.now() + (mobile ? 5000 : 60000);
+      }
     }).finally(() => {exchanging = false;});
   }
   const Native = window.WebSocket;
@@ -204,6 +224,7 @@ function installPetObserver({initiallyActive = true} = {}) {
   const timer = setInterval(() => { if (ready) void refresh(); }, 15000);
   const fastTimer = setInterval(() => { if (ready && dirty) void refresh(); }, 500);
   Object.defineProperty(window, '__ocPetObserver', {configurable: true, value: {
+    status: () => ({health, polled}),
     drain: options => {exchange(options);return events.splice(0); },
     setActive: value => {
       if (active === Boolean(value)) return;

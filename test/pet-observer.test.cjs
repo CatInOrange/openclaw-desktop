@@ -146,6 +146,12 @@ test('shared bridge sends foreground and opt-in counts, ACKs once drained, never
     assert.deepEqual(requests[0], {sessionKey:app.sessionKey,deviceId:options.deviceId,platform,active:true});
     const expressions = () => h.drain(options).filter(e=>e.type==='expression');
     assert.equal(expressions()[0].value.id,'first');
+    if (platform === 'android') {
+      h.advance(1600); h.drain(options); await flush();
+      assert.equal(requests.pop().ack, undefined);
+      assert.equal(expressions()[0].value.id,'first');
+      Object.assign(options, {session:app.sessionKey,played:'first'});
+    }
     h.advance(1600);h.drain({...options,share:true,counts:{pat:2,poke:-1}});await flush();
     assert.equal(requests[1].ack,'first');assert.deepEqual(requests[1].counts,{pat:2});
     assert.equal(expressions().length,0);

@@ -24,7 +24,10 @@
   }
   function start() {
     const request = generation;
-    video.play().catch(error => {
+    const token = window.petStarting;
+    video.play().then(() => {
+      if (token && request === generation && !paused) window.petPlayed = token;
+    }).catch(error => {
       if (!paused && generation === request && error.name !== 'AbortError') failed();
     });
   }
@@ -89,7 +92,10 @@
       if (current) start();
     } else if (!gallery && name === "unlike") {
       spark("♡");
-    } else if (!gallery) director.event(name, value);
+    } else if (!gallery) {
+      window.petStarting = name === 'expression' ? value.token : null;
+      try { director.event(name, value); } finally { window.petStarting = null; }
+    }
   };
   if (gallery) initGallery();
   else {

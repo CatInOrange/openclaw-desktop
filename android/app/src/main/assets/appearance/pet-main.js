@@ -14,6 +14,8 @@
       active: options.active && !document.hidden,
       counts: options.session === session ? options.counts : undefined}) || [];
     if (options) options.counts = undefined;
+    const status = window.__ocPetObserver?.status() || {health:'offline'};
+    window.postMessage({type:'oc-pet-health', ...status}, location.origin);
     if (events.length) window.postMessage({type:'oc-pet-facts', json:JSON.stringify(events)}, location.origin);
   };
   window.addEventListener('message', e => {

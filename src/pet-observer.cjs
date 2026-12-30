@@ -22,7 +22,55 @@ function installPetObserver({initiallyActive = true, quickChat = false} = {}) {
     const value = panes.length ? (candidates.length === 1 ? candidates[0].getAttribute('data-chat-session-key') : '') : root?.sessionKey;
     return typeof value === 'string' && value.length <= 512 && /^agent:[^:]+:.+/.test(value) ? value : '';
   }
+  const feeds = new Map();
+  let foreground = '', feedEpoch = -1;
+  function receiveWindows(o) {
+    if (epoch !== feedEpoch) { feeds.clear(); feedEpoch = epoch; foreground = null; }
+    const live = ready && active && o.enabled && o.deviceId;
+    const current = live ? currentSession() : '';
+    const changed = current !== foreground;
+    if (changed) { foreground = current; push({type:'bridge-session',sessionKey:current}); }
+    const keys = new Set(live ? [...o.follow,current].filter(Boolean) : []);
+    for (const k of feeds.keys()) if (!keys.has(k)) feeds.delete(k);
+    for (const key of keys) {
+      let f = feeds.get(key);
+      if (!f) {
+        f = {next:0, counts:{}};
+        feeds.set(key,f);
+        const agentId = key.split(':')[1];
+        if (agentId) request('agent.identity.get',{agentId}).then(r=>{
+          const a=r?.avatar;
+          if(typeof a==='string' && a.length<=131072 && /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(a)) f.avatar=a;
+        }).catch(()=>{});
+      }
+      const front = key === current;
+      if (!front || changed || !o.share) f.counts={};
+      else for (const k of ['pat','poke','toss','music']) {
+        const n=o.counts?.[k];
+        if(Number.isInteger(n)&&n>0) f.counts[k]=Math.min(999,(f.counts[k]||0)+n);
+      }
+      if (f.busy || Date.now()<f.next) continue;
+      f.busy=true;
+      const counts=f.counts; f.counts={};
+      const generation=epoch;
+      request('desktopPet.exchange',{sessionKey:key,deviceId:o.deviceId,platform:'windows',
+        active:front&&!!o.active,ack:f.ack,...(Object.keys(counts).length?{counts}:{})}).then(r=>{
+        if (generation!==epoch || feeds.get(key)!==f) return;
+        f.next=Date.now()+1500;
+        push({type:'pet-health',key,ok:true});
+        const x=r?.expression;
+        if(x?.sessionKey===key && x.until>Date.now() && typeof x.id==='string' && x.id && x.id!==f.ack){
+          f.ack=x.id;
+          push({type:'expression',value:{...x,avatar:f.avatar}});
+        }
+      }).catch(()=>{
+        f.next=Date.now()+5000;
+        if(generation===epoch && feeds.get(key)===f) push({type:'pet-health',key,ok:false});
+      }).finally(()=>{f.busy=false;});
+    }
+  }
   function exchange(options) {
+    if(options?.platform==='windows' && Array.isArray(options.follow)) return receiveWindows(options);
     const mobile = options?.platform === 'android';
     const enabled = ready && active && (bridge || mobile) && options?.enabled && options.deviceId;
     const quickKey = mobile && quickChat && /^agent:(main|yulinglong|lisuxin):main$/.test(options.quickKey) ? options.quickKey : '';

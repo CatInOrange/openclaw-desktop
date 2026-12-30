@@ -20,6 +20,7 @@ function failed(){
  if(action!=='idle'){interacting=false;play('idle');}
 }
 function play(name,free=false){
+ if(paused)return;
  autonomous=free;action=name;
  video.src='../assets/pet/'+name+'.webm';
  video.loop=false;
@@ -68,7 +69,11 @@ function expand(value){opened=value;card.hidden=!value;window.pet.command('expan
 document.querySelector('#dismiss').onclick=()=>expand(false);
 for(const name of ['smaller','bigger','hide'])document.getElementById(name).onclick=()=>window.pet.command(name);
 document.querySelector('#top').onchange=e=>window.pet.command('top',e.target.checked);
+var paused=false;
 function render(s){
+ if(s.paused){if(paused)return;paused=true;dismissExpression();video.pause();return;}
+ if(paused){paused=false;video.play().catch(()=>{});}
+
  const previous=lastState;
  if(flight!==null&&(s.enabled===false||s.roaming===false||s.settingsOpen||s.expanded))cancelFlight();
  if(lastState&&s.heartSerial>lastState.heartSerial&&s.enabled!==false&&!s.expanded)showSpark('♥');
@@ -77,7 +82,8 @@ function render(s){
  document.documentElement.style.setProperty('--pet-size',(s.size||462)+'px');
  document.querySelector('#top').checked=s.top!==false;
  if(typeof s.expanded==='boolean'){opened=s.expanded;card.hidden=!opened;}
- const next=s.editing&&s.action==='working'?id(13):['idle','thinking','working','result','waiting','success','error'].includes(s.action)?s.action:'idle';
+ if(confirmedIdle&&!interacting&&!opened&&!expressionClip&&!walk&&previous&&s.greeting>previous.greeting)react(id(82),'✦');
+ const next=s.away&&confirmedIdle?id(91):s.editing&&s.action==='working'?id(13):['idle','thinking','working','result','waiting','success','error'].includes(s.action)?s.action:'idle';
  if((walk||walkPending)&&(!confirmedIdle||s.roaming===false||s.enabled===false||s.settingsOpen||opened||(walk&&walk.size!==(s.size||462)))){stopWalk();action='';}
  if(!interacting&&next!==action&&alternate[next]!==action&&!(confirmedIdle&&autonomous)){
   if(autonomous&&[id(90),id(91),id(18)].includes(action)&&alternate[next])showSpark('!');
@@ -88,7 +94,7 @@ function render(s){
  if(!interacting&&s.activeAgents>1&&!(previous?.activeAgents>1))showSpark('!!');
  if(!interacting&&s.action==='success'&&previous?.action!=='success')showSpark('✦');
  const statusText=!s.connected?'连接中断':!s.complete?'状态待确认':s.waitingCount?`${s.waitingCount} 项待处理`:s.activeAgents?`${s.activeAgents} 个 Agent 工作中`:s.errorCount?`${s.errorCount} 项异常`:'空闲';
- document.querySelector('#connection').textContent=statusText+(s.notice?' · '+s.notice:'')+(playError?' · '+playError:'');
+ document.querySelector('#connection').textContent=statusText+(s.bridgeInfo?' · '+s.bridgeInfo:'')+(s.notice?' · '+s.notice:'')+(playError?' · '+playError:'');
  const list=document.querySelector('#sessions');list.replaceChildren();
  for(const row of (s.sessions||[]).filter(row=>row.active||row.waiting||row.error).slice(0,60)){const b=document.createElement('button');b.className='row';b.textContent=(row.waiting?'待批准':row.error&&!row.active?'运行异常':statuses[row.action]||'状态未知')+' · '+(row.agentId||'Agent')+' · '+(row.title||row.sessionKey||row.key||'会话');b.onclick=()=>window.pet.command('open',row.sessionKey||row.key);list.append(b);}
 }
@@ -111,6 +117,9 @@ window.pet.onExpression?.(x=>{
  document.querySelector('#spark').setAttribute('data-fx',fx);
  if(typeof x.bubble==='string'&&x.bubble){
   const badge=document.querySelector('#bubble i');badge.hidden=false;badge.textContent=Array.from(String(x.name||x.agentId||'A'))[0];
+  if(typeof x.avatar==='string'&&x.avatar.length<=131072&&/^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(x.avatar)){
+   const img=document.createElement('img');img.src=x.avatar;img.alt='';badge.replaceChildren(img);
+  }
   document.querySelector('#bubble strong').textContent=String(x.name||x.agentId||'Agent').slice(0,20);
   document.querySelector('#bubble span').textContent=x.bubble.slice(0,60);
   bubble.hidden=false;

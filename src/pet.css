@@ -11,3 +11,4 @@
 #spark[data-fx=confetti],#spark[data-fx=heart]{text-shadow:-24px 9px #91e6da,18px -12px #ffcb68,32px 12px #a7b2ff}
 #spark[data-fx=sweat],#spark[data-fx=sleep]{color:#97e1ff}
 #bubble i:not([hidden]){display:inline-grid;place-items:center;border-radius:50%;width:1.55em;height:1.55em;font-style:normal;background:#34616b;margin-right:5px;color:#fff}
+#bubble i img{width:100%;height:100%;border-radius:50%;object-fit:cover}

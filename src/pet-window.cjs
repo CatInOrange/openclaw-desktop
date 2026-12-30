@@ -4,7 +4,7 @@ const {randomUUID}=require('node:crypto');
 const {pathToFileURL}=require('node:url');
 const {planWalk,walkPosition}=require('./pet-motion.cjs');
 const {createPetState,applyPetEvent,summarizePetState}=require('./pet-state.cjs');
-function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSession}){
+function createPetWindow({BrowserWindow,ipcMain,Menu,screen,powerMonitor,config,save,openSession}){
  let gallery;
  function openGallery(){
   if(gallery&&!gallery.isDestroyed()){gallery.show();gallery.focus();return;}
@@ -24,7 +24,7 @@ function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSess
  function dimensions(){return expanded?{width:Math.max(360,size),height:Math.round(size*9/16)+330}:{width:size,height:Math.round(size*9/16)};}
  function persist(){if(!win||win.isDestroyed())return;const b=win.getBounds();Object.assign(pref,{x:b.x+b.width-size,y:b.y+b.height-Math.round(size*9/16),size});save();}
  function settings(){return {size,enabled:pref.enabled!==false,top:pref.top!==false,roaming:pref.roaming!==false};}
- function canWalk(){const s=summarizePetState(state);return !expanded&&!settingsWin&&pref.enabled!==false&&pref.roaming!==false&&s.connected&&s.complete&&s.action==='idle';}
+ function canWalk(){const s=summarizePetState(state);return !away&&!hidden()&&!expanded&&!settingsWin&&pref.enabled!==false&&pref.roaming!==false&&s.connected&&s.complete&&s.action==='idle';}
  function openSettings(){
   if(settingsWin&&!settingsWin.isDestroyed()){settingsWin.show();settingsWin.focus();return;}
   walkPlan=null;
@@ -46,11 +46,35 @@ function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSess
   if(!settingsWin||event.sender!==settingsWin.webContents||event.senderFrame!==settingsWin.webContents.mainFrame||event.senderFrame.url!==settingsUrl)throw new Error('Untrusted sender');
   if(name==='initial')return settings();if(name==='update')return updateSettings(patch);if(name==='close')settingsWin.close();
  });
+ const agents={main:'晚秋',yulinglong:'玲珑',lisuxin:'素心'};
+ const follow=()=>Object.keys(agents).filter(a=>pref.follow?.[a]!==false).map(a=>'agent:'+a+':main');
+ const health=new Map();
+ let locked=false,fullscreen=false,away=false,near=false,greeting=0,lastGreeting=0;
+ const hidden=()=>locked||(fullscreen&&pref.avoid!==false);
+ function visibility(){
+  if(!win||win.isDestroyed())return;
+  if(hidden()){walkPlan=null;win.hide();}
+  else if(pref.enabled!==false&&!hidden())win.showInactive();
+  publish();
+ }
+ function lock(){locked=true;visibility();}
+ function unlock(){locked=false;visibility();}
+ function sample(){
+  if(!win||win.isDestroyed()||hidden()||pref.enabled===false)return;
+  const idle=powerMonitor?.getSystemIdleTime()>=300;
+  const b=win.getBounds(), c=screen.getCursorScreenPoint?.();
+  const close=c&&Math.hypot(c.x-b.x-b.width/2,c.y-b.y-b.height/2)<size*.55;
+  if(away&&!idle || (close&&!near&&pref.sense!==false&&Date.now()-lastGreeting>45000)){
+   greeting++;lastGreeting=Date.now();
+  }
+  away=idle;near=close;
+ }
  let counts={},quietUntil=0,bridgeSession='';
  const delivered=new Map();
- function enabled(){return pref.enabled!==false&&pref.expressions!==false&&Date.now()>=quietUntil;}
+ function enabled(){return !hidden()&&pref.enabled!==false&&pref.expressions!==false&&Date.now()>=quietUntil;}
  function count(k){if(enabled()&&pref.share&&['pat','poke','toss','music'].includes(k))counts[k]=Math.min(999,(counts[k]||0)+1);}
- function publish(){if(settingsWin&&!settingsWin.isDestroyed())settingsWin.webContents.send('pet:settings-state',settings());if(win&&!win.isDestroyed())win.webContents.send('pet:state',{...summarizePetState(state),allowExpression:enabled(),bridgeSession,musicPlaying,heartSerial,size,top:pref.top!==false,expanded,notice,roaming:pref.roaming!==false,enabled:pref.enabled!==false,settingsOpen:!!settingsWin});}
+ function publish(){if(settingsWin&&!settingsWin.isDestroyed())settingsWin.webContents.send('pet:settings-state',settings());if(win&&!win.isDestroyed())win.webContents.send('pet:state',{...summarizePetState(state),allowExpression:enabled(),paused:hidden(),away,greeting,
+ bridgeInfo:!enabled()?'气泡暂停':health.size?Array.from(health.values()).every(t=>Date.now()-t<12000)?'桥接在线':'桥接重试中':'桥接等待中',bridgeSession,musicPlaying,heartSerial,size,top:pref.top!==false,expanded,notice,roaming:pref.roaming!==false,enabled:pref.enabled!==false,settingsOpen:!!settingsWin});}
  function ensure(){
   if(win&&!win.isDestroyed())return;
   const area=screen.getPrimaryDisplay().workArea;const d=dimensions();
@@ -63,6 +87,13 @@ function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSess
    win.setIgnoreMouseEvents(false);
    Menu.buildFromTemplate([
     {label:'Agent 表情与气泡',type:'checkbox',checked:pref.expressions!==false,click:i=>{pref.expressions=i.checked;save();publish();}},
+    {label:'额外接收主会话',submenu:Object.entries(agents).map(([a,label])=>({label,type:'checkbox',checked:pref.follow?.[a]!==false,click:i=>{(pref.follow??={})[a]=i.checked;health.clear();save();publish();}}))},
+    {label:'鼠标靠近时招手',type:'checkbox',checked:pref.sense!==false,click:i=>{pref.sense=i.checked;save();}},
+    {label:'全屏时避让',type:'checkbox',checked:pref.avoid!==false,click:i=>{pref.avoid=i.checked;save();visibility();}},
+    ...(screen.getAllDisplays?.()||[]).map((display,i)=>({label:'移到显示器 '+(i+1),click:()=>{
+      walkPlan=null;const a=display.workArea,b=win.getBounds();
+      win.setPosition(a.x+Math.max(0,a.width-b.width-20),a.y+Math.max(0,a.height-b.height-20));
+    }})),
     {label:'分享互动统计到当前会话',type:'checkbox',checked:!!pref.share,click:i=>{pref.share=i.checked;counts={};save();}},
     {label:quietUntil>Date.now()?'恢复 Agent 表情':'免打扰一小时',click:()=>{quietUntil=quietUntil>Date.now()?0:Date.now()+3600000;publish();}},
     {label:'动作图鉴…',click:openGallery},
@@ -76,7 +107,7 @@ function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSess
     {label:'隐藏',click:()=>{pref.enabled=false;walkPlan=null;win.hide();save();publish();}}
    ]).popup({window:win});
   });
-  win.loadURL(url).then(()=>{if(stopped)return;publish();if(pref.enabled!==false)win.showInactive();});
+  win.loadURL(url).then(()=>{if(stopped)return;publish();if(pref.enabled!==false&&!hidden())win.showInactive();});
   win.on('move',()=>{clearTimeout(timer);timer=setTimeout(persist,300);});
  }
  function resize(){walkPlan=null;const b=win.getBounds(),d=dimensions(),area=screen.getDisplayMatching(b).workArea;win.setBounds({x:Math.max(area.x,Math.min(b.x+b.width-d.width,area.x+area.width-d.width)),y:Math.max(area.y,Math.min(b.y+b.height-d.height,area.y+area.height-d.height)),...d});}
@@ -103,25 +134,30 @@ function createPetWindow({BrowserWindow,ipcMain,Menu,screen,config,save,openSess
   else if(name==='hide'){pref.enabled=false;walkPlan=null;win.hide();save();publish();}
   else if(name==='open'&&typeof value==='string'&&summarizePetState(state).sessions.some(s=>(s.sessionKey||s.key)===value))openSession(value);
  });
- ensure();const tick=setInterval(publish,1000);tick.unref();
+ ensure();
+ powerMonitor?.on('lock-screen',lock);powerMonitor?.on('unlock-screen',unlock);
+ const monitor=require('./pet-focus.cjs')(v=>{fullscreen=v;visibility();});
+ const tick=setInterval(()=>{sample();publish();},1000);tick.unref();
  return {openSettings,music(playing,heart){
   if(playing&&!musicPlaying)count("music");
   musicPlaying=playing;
   if(heart&&pref.enabled!==false)heartSerial++;
   publish();
  },bridgeOptions(active=false){
-   const result={deviceId:pref.deviceId,platform:"windows",active,enabled:enabled(),share:!!pref.share,counts};counts={};return result;
+   const result={deviceId:pref.deviceId,platform:"windows",follow:follow(),active,enabled:enabled(),share:!!pref.share,counts};counts={};return result;
  },event(e){
+  if(e.type==='pet-health'){health.set(e.key,e.ok?Date.now():0);return;}
+  if(e.type==='connection')health.clear();
   if(e.type==='connection'&&!e.connected){bridgeSession='';counts={};}
-  if(e.type==='bridge-session'){bridgeSession=e.sessionKey;counts={};publish();return;}
+  if(e.type==='bridge-session'){health.clear();bridgeSession=e.sessionKey;counts={};publish();return;}
   if(e.type==='expression'){
    const x=e.value;
    const now=Date.now();
    for(const [id,until] of delivered)if(until<=now)delivered.delete(id);
-   if(!enabled()||!x?.id||!bridgeSession||x.sessionKey!==bridgeSession||!(x.until>now)||delivered.has(x.id)||!win||win.isDestroyed()||!summarizePetState(state).sessions.some(s=>s.sessionKey===x.sessionKey))return;
+   if(!enabled()||!x?.id||(!follow().includes(x.sessionKey)&&(!bridgeSession||x.sessionKey!==bridgeSession))||!(x.until>now)||delivered.has(x.id)||!win||win.isDestroyed()||!summarizePetState(state).sessions.some(s=>s.sessionKey===x.sessionKey))return;
    delivered.set(x.id,now+60000);
    win.webContents.send('pet:expression',x);return;
   }
-  if(e.type==='notice')notice=String(e.message||'');else {if(e.type==='connection')notice='';applyPetEvent(state,e);}if(!canWalk())walkPlan=null;publish();},show(){ensure();pref.enabled=true;win.showInactive();save();},stop(){stopped=true;if(gallery&&!gallery.isDestroyed())gallery.destroy();clearInterval(tick);clearTimeout(timer);persist();ipcMain.removeHandler('pet:command');ipcMain.removeHandler('pet:settings');if(settingsWin&&!settingsWin.isDestroyed())settingsWin.destroy();if(win&&!win.isDestroyed())win.destroy();}};
+  if(e.type==='notice')notice=String(e.message||'');else {if(e.type==='connection')notice='';applyPetEvent(state,e);}if(!canWalk())walkPlan=null;publish();},show(){ensure();pref.enabled=true;if(!hidden())win.showInactive();save();},stop(){stopped=true;monitor();powerMonitor?.off("lock-screen",lock);powerMonitor?.off("unlock-screen",unlock);if(gallery&&!gallery.isDestroyed())gallery.destroy();clearInterval(tick);clearTimeout(timer);persist();ipcMain.removeHandler('pet:command');ipcMain.removeHandler('pet:settings');if(settingsWin&&!settingsWin.isDestroyed())settingsWin.destroy();if(win&&!win.isDestroyed())win.destroy();}};
 }
 module.exports={createPetWindow};

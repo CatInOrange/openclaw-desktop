@@ -239,3 +239,24 @@ test('quick chat borrows only the selected main session and does not forward int
   assert.equal(polls().at(-1).sessionKey,original);
   h.stop();
 });
+
+test('Windows receives parallel main feeds once, without sending chats or sharing background interactions',async()=>{
+ const current='agent:yulinglong:main', other='agent:main:main';
+ const h=harness(({method,params})=>method==='desktopPet.exchange'?
+ {expression:{id:params.sessionKey,sessionKey:params.sessionKey,until:Date.now()+20000}}:
+ method==='agent.identity.get'?{avatar:'data:image/png;base64,AAAA'}:{sessions:[]},true,{sessionKey:current});
+ try{
+  const o={platform:'windows',enabled:true,active:true,deviceId:'pc',follow:[current,other],share:true,counts:{pat:1}};
+  await flush();h.drain(o);await flush();
+  const rows=h.drain(o).filter(x=>x.type==='expression');
+  assert.deepEqual(rows.map(x=>x.value.id).sort(),[current,other].sort());
+  assert.ok(rows.every(x=>x.value.avatar));
+  h.advance(2000);h.drain(o);await flush();
+  assert.equal(h.drain(o).filter(x=>x.type==='expression').length,0);
+  const requests=h.requests.filter(r=>r.method==='desktopPet.exchange');
+  assert.equal(requests.length,4);
+  assert.ok(requests.slice(2).every(r=>r.params.ack===r.params.sessionKey));
+  assert.ok(requests.filter(r=>r.params.sessionKey===other).every(r=>!r.params.active&&!r.params.counts));
+  assert.ok(!h.requests.some(r=>r.method==='chat.send'));
+ } finally{h.stop();}
+});

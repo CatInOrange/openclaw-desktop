@@ -387,6 +387,10 @@ class MainActivity : Activity() {
                                 it.length in 9..512 && it.matches(Regex("agent:[^:]+:.+"))
                             }.orEmpty()
                             val pet = PetService.currentPet()
+                            pet?.quick?.portraits(envelope.optJSONObject("portraits"))
+                            pet?.quick?.onBusy = { busy ->
+                                if (!isDestroyed && session === gecko && !foregroundActive) gecko.setActive(busy)
+                            }
                             pet?.quick?.navigate = { target ->
                                 if (!isDestroyed && session === gecko && gateway == current) {
                                     gecko.loadUri(Uri.parse(current.url).buildUpon().appendQueryParameter("session", target).build().toString())
@@ -407,7 +411,7 @@ class MainActivity : Activity() {
                             val counts = pet?.sample(key, enabled, share)
                             if (enabled) {
                                 response.put("petBridge", JSONObject()
-                                    .put("quick", pet?.quick?.exchange(envelope.optJSONObject("quickResult")))
+                                    .put("quick", if (envelope.optBoolean("quickReady")) pet?.quick?.exchange(envelope.optJSONObject("quickResult")) else null)
                                     .put("enabled", true).put("platform", "android")
                                     .put("active", foregroundActive).put("deviceId", petDeviceId)
                                     .put("played", pet?.lastExpression).put("session", key).put("share", share).put("counts", counts))
@@ -686,7 +690,7 @@ class MainActivity : Activity() {
         outState.putString("pageUrl", lastInternalUrl)
         super.onSaveInstanceState(outState)
     }
-    override fun onPause() { closeLocalPet(); musicPanel?.pause(); foregroundActive = false; bootVideo?.setForeground(false); session?.setActive(false); super.onPause() }
+    override fun onPause() { closeLocalPet(); musicPanel?.pause(); foregroundActive = false; bootVideo?.setForeground(false); session?.setActive(PetService.currentPet()?.quick?.busy == true); super.onPause() }
     override fun onResume() {
         super.onResume()
         val requested = pendingMode

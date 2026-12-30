@@ -113,7 +113,21 @@ function installPetObserver({initiallyActive = true, quickChat = false} = {}) {
     push({type: 'approval', ...ident(p), approvalId: a.id, phase, expiresAt: a.expiresAtMs});
   }
   // Android only. Route one native submission by its idempotency key.
-  let flight, result;
+  let flight, result, portraits, avatarEpoch = -1;
+  function quickHealth() {
+    const quickReady = !!(active && ready && socket?.readyState === 1);
+    if (quickReady && avatarEpoch !== epoch) {
+      const generation = avatarEpoch = epoch;
+      Promise.all(['main','yulinglong','lisuxin'].map(async agentId => {
+        const data = await request('agent.identity.get',{agentId}).catch(()=>null);
+        const uri = data?.avatar;
+        return [agentId, typeof uri==='string' && uri.length<=131072 && /^data:image\/(webp|png|jpeg);base64,/.test(uri) ? uri : ''];
+      })).then(entries=>{ if (epoch===generation) portraits=Object.fromEntries(entries); });
+    }
+    const state = {quickReady, portraits};
+    portraits = undefined;
+    return state;
+  }
   function quick(q) {
     if (!quickChat || !active || !q || flight || result?.id === q.id ||
         !/^[a-f0-9-]{36}$/.test(q.id) || !/^agent:(main|yulinglong|lisuxin):main$/.test(q.key) ||
@@ -128,7 +142,7 @@ function installPetObserver({initiallyActive = true, quickChat = false} = {}) {
       result = {id, state:'sent'};
     }, e=>{
       if (flight?.id !== id) return;
-      result = {id, state:e.message==='offline'||e.message==='rpc failed'?'failed':'unknown'};
+      result = {id, state:e.message==='rpc failed'?'failed':'unknown'};
       flight = null;
     });
   }
@@ -269,7 +283,7 @@ function installPetObserver({initiallyActive = true, quickChat = false} = {}) {
   const fastTimer = setInterval(() => { if (ready && dirty) void refresh(); }, 500);
   Object.defineProperty(window, '__ocPetObserver', {configurable: true, value: {
     currentSession,
-    ...(quickChat ? {quick, quickStatus} : {}),
+    ...(quickChat ? {quick, quickStatus, quickHealth} : {}),
     status: () => ({health, polled}),
     drain: options => {exchange(options);return events.splice(0); },
     setActive: value => {

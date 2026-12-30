@@ -94,6 +94,8 @@
     if(enabled && e.source===window && e.origin===location.origin && e.data?.type==='oc-pet-health'){
       globalThis.ocHealth=String(e.data.health).slice(0,16);
       globalThis.ocQuickResult=e.data.quickResult;
+      globalThis.ocReady=e.data.quickReady===true;
+      if(e.data.portraits) globalThis.ocPortraits=e.data.portraits;
       globalThis.ocPoll=Number(e.data.polled)||0;
       return;
     }

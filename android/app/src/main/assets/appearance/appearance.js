@@ -11,8 +11,9 @@
       const petExpression = globalThis.ocPetExpression;
       globalThis.ocPetExpression = null;
       const wire = await browser.runtime.sendNativeMessage('appearance', {type: 'settings', status,
-        quickResult: globalThis.ocQuickResult, health: globalThis.ocHealth || '', polled: globalThis.ocPoll || 0,
+        portraits:globalThis.ocPortraits, quickReady:!!globalThis.ocReady, quickResult: globalThis.ocQuickResult, health: globalThis.ocHealth || '', polled: globalThis.ocPoll || 0,
         petSession: globalThis.ocPetSession || '', petExpression, petAction: globalThis.ocPetAction || 'unknown'});
+      globalThis.ocPortraits=undefined;
       stage = 'settings-decode';
       const settings = typeof wire === 'string' ? JSON.parse(wire) : wire;
       globalThis.ocApplyPetSettings?.(settings);

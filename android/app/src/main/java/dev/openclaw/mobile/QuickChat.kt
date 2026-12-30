@@ -22,6 +22,29 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
     private val tints = listOf("#C7BDFF", "#FFBACC", "#92E5D6")
     private var panel: View? = null
     private var pending: JSONObject? = null
+        set(value) {
+            field = value
+            onBusy?.invoke(value != null)
+        }
+    var onBusy: ((Boolean) -> Unit)? = null
+    val busy get() = pending != null
+    private var saved: Pair<Int,String>? = null
+    private val portraits = mutableMapOf<Int, android.graphics.Bitmap>()
+    fun portraits(data: JSONObject?) {
+        if (data == null) return
+        ids.forEachIndexed { i, id ->
+            val uri = data.optString(id)
+            if (uri.length !in 24..131072 || !uri.startsWith("data:image/")) return@forEachIndexed
+            runCatching {
+                val bytes = android.util.Base64.decode(uri.substringAfter("base64,"), android.util.Base64.DEFAULT)
+                val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                if (opts.outWidth in 1..512 && opts.outHeight in 1..512) {
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { portraits[i] = it }
+                }
+            }
+        }
+    }
     private var handed = false
     var navigate: ((String) -> Unit)? = null
     private fun dp(n: Int) = (n * c.resources.displayMetrics.density).toInt()
@@ -41,7 +64,8 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
         panel?.let { runCatching { wm.removeViewImmediate(it) } }
         panel = null
     }
-    fun reset() { hide(); pending = null; navigate = null }
+    fun lock() { hide(); pending = null; saved = null }
+    fun reset() { lock(); navigate = null; onBusy = null; portraits.clear() }
     private fun mount(v: View, editor: Boolean): Boolean {
         val base = anchor()?.layoutParams as? W ?: return false
         val params = W(minOf(dp(420), c.resources.displayMetrics.widthPixels - dp(24)),
@@ -67,7 +91,7 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
         navigate?.invoke(key(i))
     }
     private fun note(s: String) = Toast.makeText(c, s, Toast.LENGTH_SHORT).show()
-    fun show(i: Int = 0, draft: String = "") {
+    fun show(i: Int = saved?.first ?: 0, draft: String = saved?.takeIf { it.first == i }?.second.orEmpty()) {
         if (!unlocked()) return
         if (pending != null) { note("正在等回复，请稍候"); return }
         val tint = tints[i]
@@ -88,7 +112,15 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
             setPadding(dp(14), dp(10), dp(14), dp(14))
         }
         val head = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
-        head.addView(label(listOf("☾","✿","✧")[i], 23).apply {
+        val portrait = portraits[i]
+        if (portrait != null) head.addView(ImageView(c).apply {
+            setImageBitmap(portrait)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = shape(tint, "#FFFFFF", 24)
+            clipToOutline = true
+            contentDescription = "打开${names[i]}主会话"
+            setOnClickListener { full(i) }
+        }, dp(42), dp(42)) else head.addView(label(listOf("☾","✿","✧")[i], 23).apply {
             background = shape(tint, "#FFFFFF", 24)
             setTextColor(Color.parseColor("#302D56"))
             contentDescription = "打开${names[i]}主会话"
@@ -126,12 +158,13 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
             if (body.isEmpty() || pending != null || !unlocked()) return
             if (prefs.getBoolean("petQuiet", false)) { note("请先关闭桌宠免打扰"); return }
             val q = JSONObject().put("key", key(i)).put("id", UUID.randomUUID().toString()).put("text", body)
+            saved = null
             pending = q
             handed = false
             hide()
             anchor()?.postDelayed({
                 if (pending === q && !handed) fail(i, body)
-            }, 6000)
+            }, 15000)
             anchor()?.postDelayed({
                 if (pending === q) { pending = null; reply(i, "回复未确认，长按查看主会话") }
             }, 125000)
@@ -159,7 +192,10 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
     }
     private fun fail(i: Int, draft: String) {
         pending = null
-        if (unlocked()) { note("未发送，请检查连接后重试"); show(i, draft) }
+        if (unlocked()) {
+            saved = i to draft
+            note(if (handed) "网关拒绝发送，长按恢复草稿" else "未发送，请打开主界面连接后长按恢复草稿")
+        }
     }
     private fun reply(i: Int, line: String) {
         if (!unlocked() || prefs.getBoolean("petQuiet", false) || !prefs.getBoolean("petBubble", true)) return
@@ -173,7 +209,7 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
     }
     fun exchange(result: JSONObject?): JSONObject? {
         val q = pending ?: return null
-        if (!unlocked()) { reset(); return null }
+        if (!unlocked()) { lock(); return null }
         if (!handed) { handed = true; return q }
         if (result == null || result.optString("id") != q.optString("id")) return null
         val i = ids.indices.first { key(it) == q.optString("key") }
@@ -182,7 +218,7 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
             "unknown", "done" -> {
                 pending = null
                 val line = result.optString("line").takeIf { it.length in 1..60 && !it.contains('\n') }
-                reply(i, line ?: "长按查看主会话")
+                reply(i, if (result.optString("state") == "unknown") "送达未确认，请先查看主会话" else line ?: "长按查看主会话")
             }
         }
         return null

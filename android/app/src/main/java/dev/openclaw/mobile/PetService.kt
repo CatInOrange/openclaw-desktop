@@ -359,7 +359,7 @@ internal class PetWindow(
         if (paused == shouldPause) return
         paused = shouldPause
         if (paused) {
-            quick.reset()
+            quick.lock()
             dismissBubble()
             touch?.cancel()
             event("pause")

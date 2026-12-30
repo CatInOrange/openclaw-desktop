@@ -1,3 +1,28 @@
+import {openSync,readSync,closeSync,constants} from 'node:fs';
+import {join,isAbsolute} from 'node:path';
+
+export function displayName(api,ctx,id){
+ const agent=api.config?.agents?.list?.find(a=>a.id===id);
+ const dir=ctx.workspaceDir||agent?.workspace;
+ const clean=value=>{
+  if(typeof value!=='string')return '';
+  const name=value.trim();
+  return name.toLowerCase()===id.toLowerCase()||/^(main|agent:)|[\x00-\x1f]/i.test(name)||name.length>40?'':name;
+ };
+ if(dir&&isAbsolute(dir)){
+  let fd;
+  try{
+   fd=openSync(join(dir,'IDENTITY.md'),constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+   const buf=Buffer.alloc(8192);
+   const header=buf.toString('utf8',0,readSync(fd,buf));
+   const name=clean(header.match(/^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(?:Name|姓名|名字)(?:\*\*)?[：:](?:\*\*)?[ \t]*([^\r\n]+)/im)?.[1]);
+   if(name)return name;
+  }catch{/* Missing or inaccessible identity: use configured display name. */}
+  finally{if(fd!==undefined)closeSync(fd);}
+ }
+ return clean(agent?.identity?.name)||'助手';
+}
+
 const actions=['happy','shy','angry','confused','celebrate','sleep','wave','surprise','sad','dance','think'];
 const effects=['heart','spark','sweat','question','confetti','sleep','music','none'];
 const key=Symbol.for('desktop-pet-bridge.v2');
@@ -28,7 +53,7 @@ export default {id:'desktop-pet-bridge',name:'Desktop Pet Bridge',register(api){
     const preferred=[...state.devices.values()].filter(d=>d.sessionKey===sessionKey)
       .sort((a,b)=>Number(b.active)-Number(a.active)||b.focus-a.focus||b.seen-a.seen)[0];
     const agentId=ctx.agentId||sessionKey.split(':')[1]||'Agent';
-    const name=api.config?.agents?.list?.find(a=>a.id===agentId)?.identity?.name||agentId;
+    const name=displayName(api,ctx,agentId);
     state.queue.push({target,owner:target==='current'?preferred?.id:null,acked:new Set(),
      expression:{id:crypto.randomUUID(),sessionKey,agentId,name,action:p.action,effect:effects.includes(p.effect)?p.effect:null,
      bubble:typeof p.bubble==='string'?p.bubble.slice(0,60):'',duration:Number.isInteger(p.duration)?Math.max(2000,Math.min(9000,p.duration)):5000,until:now+20000},until:now+20000});

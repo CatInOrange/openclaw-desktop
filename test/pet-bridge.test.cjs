@@ -45,3 +45,16 @@ test('independent delivery, retries, focus, platform and session routing',async 
  assert.ok(read(phone));
  now+=21000;assert.equal(read(phone),null);
 });
+test('bubble names follow workspace renames without exposing session identifiers',async t=>{
+ const {displayName}=await import('../pet-bridge/index.js');
+ const fs=require('node:fs'),path=require('node:path');
+ const workspaceDir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'pet-name-'));
+ t.after(()=>fs.rmSync(workspaceDir,{recursive:true}));
+ const api={config:{agents:{list:[{id:'a',identity:{name:'昵称'}}]}}};
+ assert.equal(displayName(api,{workspaceDir},'a'),'昵称');
+ assert.equal(displayName({}, {},'main'),'助手');
+ for(const prefix of ['Name: ','- Name: ','- **Name:** ']){
+  fs.writeFileSync(path.join(workspaceDir,'IDENTITY.md'),prefix+'小鱼\n- Avatar: private');
+  assert.equal(displayName(api,{workspaceDir},'a'),'小鱼');
+ }
+});

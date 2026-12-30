@@ -25,7 +25,8 @@ function installPetObserver({initiallyActive = true, quickChat = false} = {}) {
   function exchange(options) {
     const mobile = options?.platform === 'android';
     const enabled = ready && active && (bridge || mobile) && options?.enabled && options.deviceId;
-    const sessionKey = enabled ? currentSession() : '';
+    const quickKey = mobile && quickChat && /^agent:(main|yulinglong|lisuxin):main$/.test(options.quickKey) ? options.quickKey : '';
+    const sessionKey = enabled ? quickKey || currentSession() : '';
     const next = sessionKey && JSON.stringify([options.deviceId, sessionKey]);
     const changed = next !== channel;
     if (changed) {
@@ -60,7 +61,7 @@ function installPetObserver({initiallyActive = true, quickChat = false} = {}) {
         push({type: 'expression', value: x});
       }
     }
-    if (!options.share) batch = {};
+    if (quickKey || !options.share) batch = {};
     else if (!changed) {
       // Samples spanning a session boundary cannot safely be attributed.
       for (const k of ['pat','poke','toss','music']) {
@@ -71,7 +72,7 @@ function installPetObserver({initiallyActive = true, quickChat = false} = {}) {
     if (exchanging || now < nextExchange) return;
     exchanging = true; nextExchange = now + 1500;
     const generation = epoch;
-    const payload = {deviceId: options.deviceId, platform: options.platform, active: options.active === true,
+    const payload = {deviceId: options.deviceId, platform: options.platform, active: !!quickKey || options.active === true,
       sessionKey, ack: delivered.get(channel)?.ack, ...(Object.keys(batch).length ? {counts: batch} : {})};
     batch = {};
     request('desktopPet.exchange', payload).then(r => {
@@ -135,7 +136,7 @@ function installPetObserver({initiallyActive = true, quickChat = false} = {}) {
     const id = q.id;
     flight = {id, key:q.key, until:Date.now()+120000};
     result = {id, state:'sending'};
-    const message = '[手机桌宠快捷聊天，不调用 pet_express。正常回答后，最后另起一行写「桌宠：」加一句适合公开悬浮的简短回答（15～40字），不含隐私；敏感内容仅提示查看会话。]\n' + q.text;
+    const message = q.text;
     request('chat.send', {sessionKey:q.key, message, deliver:false, idempotencyKey:id}).then(r=>{
       if (flight?.id !== id) return;
       flight.run = r?.runId || id;
@@ -160,10 +161,7 @@ function installPetObserver({initiallyActive = true, quickChat = false} = {}) {
     if (name === 'session.approval') return approval(p);
     if (name === 'chat' && ['final', 'aborted', 'error'].includes(p.state)) {
       if (flight && p.sessionKey===flight.key && p.runId===(flight.run||flight.id)) {
-        const c = p.message?.content;
-        const body = typeof c==='string'?c:Array.isArray(c)?c.filter(x=>x?.type==='text').map(x=>x.text).join('\n'):'';
-        const line = body.trim().split(/\r?\n/).pop().match(/^桌宠[：:]\s*(.{1,60})$/u)?.[1];
-        result = {id:flight.id,state:p.state==='final'?'done':'unknown',line:p.state==='final'?line:undefined};
+        result = {id:flight.id,state:p.state==='final'?'done':'unknown'};
         flight = null;
       }
       push({type: 'run', ...ident(p), phase: p.state === 'final' ? 'end' : p.state}); dirty = true;

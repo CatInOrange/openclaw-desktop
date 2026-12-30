@@ -201,7 +201,9 @@ test('Android quick chat matches run and session and never previews unmarked tex
   final(q.key,'wrong','桌宠：错了');
   assert.equal(api.quickStatus().state,'sent');
   final(q.key,q.id,[{type:'text',text:'正文\n桌宠：晚上好'}]);
-  assert.equal(api.quickStatus().line,'晚上好');
+  assert.equal(api.quickStatus().state,'done');
+  assert.equal(api.quickStatus().line,undefined);
+  assert.equal(h.requests.find(r=>r.method==='chat.send').params.message,q.text);
   q.id='b'.repeat(36); api.quick(q); await flush();
   final(q.key,q.id,'正文');
   assert.equal(api.quickStatus().line,undefined);
@@ -219,5 +221,21 @@ test('Android retrieves bounded inline avatars once per connection and gates han
   assert.equal(h.requests.filter(r=>r.method==='agent.identity.get').length,3);
   h.socket.emit('close');
   assert.equal(api.quickHealth().quickReady,false);
+  h.stop();
+});
+
+test('quick chat borrows only the selected main session and does not forward interaction counts', async () => {
+  const key = 'agent:main:main', original = 'agent:yulinglong:main';
+  const h = harness(r => r.method === 'desktopPet.exchange' ?
+    {expression:{id:'wave',sessionKey:key,until:Date.now()+20000}} : {sessions:[]}, true,{sessionKey:original},true);
+  await flush();
+  const o={platform:'android',enabled:true,deviceId:'phone',quickKey:key,share:true,counts:{pat:3}};
+  h.drain(o); await flush();
+  const polls=()=>h.requests.filter(r=>r.method==='desktopPet.exchange').map(r=>r.params);
+  assert.equal(polls()[0].sessionKey,key);
+  assert.equal(polls()[0].counts,undefined);
+  assert.ok(h.drain(o).some(e=>e.type==='expression'));
+  h.drain({...o,quickKey:null});
+  assert.equal(polls().at(-1).sessionKey,original);
   h.stop();
 });

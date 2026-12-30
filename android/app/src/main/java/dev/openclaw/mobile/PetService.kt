@@ -203,13 +203,14 @@ internal class PetWindow(
     fun express(message: JSONObject, local: Boolean = false, navigate: (String) -> Unit) {
         val pet = player ?: return
         val key = message.optString("sessionKey")
+        val fromQuick = !local && quick.target == key
         val id = message.optString("id")
         if (!local && id == lastExpression) return
         val source = if (local) "本地测试" else "收到表情"
         val reason = when {
             !ready || !pet.isAttachedToWindow -> "播放器未就绪"
             paused -> "已暂停"
-            !local && (key.isBlank() || key != session) -> "会话不匹配"
+            !local && (key.isBlank() || key != (quick.target ?: session)) -> "会话不匹配"
             id.isBlank() || message.optLong("until") <= System.currentTimeMillis() -> "消息已过期"
             else -> null
         }
@@ -225,10 +226,11 @@ internal class PetWindow(
             if (player !== pet || attempt != token) return
             pet.evaluateJavascript("window.petPlayed") { result ->
                 if (player !== pet || attempt != token) return@evaluateJavascript
-                if (!local && session != key) {
+                if (!local && (quick.target ?: session) != key) {
                     playback = "${stamp()} $source · 会话已切换"
                 } else if (result == token.toString()) {
                     if (!local) lastExpression = id
+                    if (fromQuick) quick.markPlayed()
                     playback = "${stamp()} $source · 已开始播放"
                 } else if (left > 0) {
                     pet.postDelayed({ verify(left - 1) }, 180)
@@ -259,7 +261,13 @@ internal class PetWindow(
             }
             setOnClickListener {
                 dismissBubble()
-                if (!local && key == session && !paused) { open(); navigate(key) }
+                if (fromQuick && !paused) quick.follow(key, false)
+                else if (!local && key == session && !paused) { open(); navigate(key) }
+            }
+            if (fromQuick) setOnLongClickListener {
+                dismissBubble()
+                if (!paused) quick.follow(key, true)
+                true
             }
         }
         val anchor = pet.layoutParams as LayoutParams
@@ -276,7 +284,22 @@ internal class PetWindow(
         }
         runCatching { wm.addView(label, params) }.onSuccess {
             bubble = label
-            label.postDelayed({ if (bubble === label) dismissBubble() }, duration.toLong())
+            fun followAnchor() {
+                if (bubble !== label || !pet.isAttachedToWindow) return
+                val pos = pet.layoutParams as LayoutParams
+                val left = (pos.x + (pos.width - label.measuredWidth) / 2)
+                    .coerceIn(0, (metrics.widthPixels - label.measuredWidth).coerceAtLeast(0))
+                val top = (if (pos.y > label.measuredHeight + 32 * dp) pos.y - label.measuredHeight
+                    else pos.y + pos.height).coerceIn(0, (metrics.heightPixels - label.measuredHeight).coerceAtLeast(0))
+                if (params.x != left || params.y != top) {
+                    params.x = left
+                    params.y = top
+                    runCatching { wm.updateViewLayout(label, params) }
+                }
+                label.postDelayed({ followAnchor() }, 40)
+            }
+            followAnchor()
+            label.postDelayed({ if (bubble === label) dismissBubble() }, if (fromQuick) 10000L else duration.toLong())
         }
     }
 
@@ -326,7 +349,7 @@ internal class PetWindow(
                 "tap" -> count("poke")
                 "pat" -> count("pat")
                 "throw" -> count("toss")
-                "drag" -> dismissBubble()
+                else -> Unit
             }
             event(it)
         }, { quick.show() }, detached)

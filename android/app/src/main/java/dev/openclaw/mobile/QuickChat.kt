@@ -93,7 +93,7 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
     private fun note(s: String) = Toast.makeText(c, s, Toast.LENGTH_SHORT).show()
     fun show(i: Int = saved?.first ?: 0, draft: String = saved?.takeIf { it.first == i }?.second.orEmpty()) {
         if (!unlocked()) return
-        if (pending != null) { note("正在等回复，请稍候"); return }
+        if (pending != null && !received) { note("正在等回复，请稍候"); return }
         val tint = tints[i]
         val card = object : LinearLayout(c) {
             override fun dispatchKeyEvent(e: KeyEvent): Boolean {
@@ -155,10 +155,13 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
         card.addView(chooser)
         fun submit() {
             val body = input.text.toString().trim()
-            if (body.isEmpty() || pending != null || !unlocked()) return
+            if (body.isEmpty() || !unlocked()) return
+            if (pending != null) { note("上一条还在收尾，请稍候"); return }
             if (prefs.getBoolean("petQuiet", false)) { note("请先关闭桌宠免打扰"); return }
             val q = JSONObject().put("key", key(i)).put("id", UUID.randomUUID().toString()).put("text", body)
             saved = null
+            received = false
+            finishing = false
             pending = q
             handed = false
             hide()
@@ -166,7 +169,7 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
                 if (pending === q && !handed) fail(i, body)
             }, 15000)
             anchor()?.postDelayed({
-                if (pending === q) { pending = null; reply(i, "回复未确认，长按查看主会话") }
+                if (pending === q) { pending = null; note("回复未确认，请查看主会话") }
             }, 125000)
         }
         input.setOnEditorActionListener { _, action, _ ->
@@ -197,15 +200,14 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
             note(if (handed) "网关拒绝发送，长按恢复草稿" else "未发送，请打开主界面连接后长按恢复草稿")
         }
     }
-    private fun reply(i: Int, line: String) {
-        if (!unlocked() || prefs.getBoolean("petQuiet", false) || !prefs.getBoolean("petBubble", true)) return
-        val v = label("${names[i]}   ·   $line", 15).apply {
-            background = shape("#373358", "#1D223B", 23)
-            setPadding(dp(20), dp(16), dp(20), dp(16))
-            setOnClickListener { show(i) }
-            setOnLongClickListener { full(i); true }
-        }
-        if (mount(v, false)) v.postDelayed({ if (panel === v) hide() }, 10000)
+    val target get() = pending?.optString("key")
+    private var received = false
+    private var finishing = false
+    fun markPlayed() { received = true }
+    fun follow(key: String, long: Boolean) {
+        val index = ids.indices.firstOrNull { key(it) == key } ?: return
+        if (!unlocked()) return
+        if (long) full(index) else show(index)
     }
     fun exchange(result: JSONObject?): JSONObject? {
         val q = pending ?: return null
@@ -215,10 +217,20 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
         val i = ids.indices.first { key(it) == q.optString("key") }
         when (result.optString("state")) {
             "failed" -> fail(i, q.optString("text"))
-            "unknown", "done" -> {
+            "unknown" -> {
                 pending = null
-                val line = result.optString("line").takeIf { it.length in 1..60 && !it.contains('\n') }
-                reply(i, if (result.optString("state") == "unknown") "送达未确认，请先查看主会话" else line ?: "长按查看主会话")
+                if (!received) note("送达未确认，请先查看主会话")
+            }
+            "done" -> if (!finishing) {
+                finishing = true
+                // Allow the bridge poll and native playback acknowledgement to catch up.
+                anchor()?.postDelayed({
+                    if (pending === q) {
+                        pending = null
+                        if (!received && !prefs.getBoolean("petQuiet", false) && unlocked())
+                            note("已回复，可在主会话查看")
+                    }
+                }, 4500)
             }
         }
         return null

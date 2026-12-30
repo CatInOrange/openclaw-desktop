@@ -389,6 +389,7 @@ class MainActivity : Activity() {
                             val pet = PetService.currentPet()
                             pet?.quick?.portraits(envelope.optJSONObject("portraits"))
                             pet?.quick?.onBusy = { busy ->
+                                pet?.event("work", if (busy) "thinking" else PetService.task ?: "idle")
                                 if (!isDestroyed && session === gecko && !foregroundActive) gecko.setActive(busy)
                             }
                             pet?.quick?.navigate = { target ->
@@ -408,13 +409,14 @@ class MainActivity : Activity() {
                                 else -> "等待页面响应"
                             }
                             lastPoll = envelope.optLong("polled")
-                            val counts = pet?.sample(key, enabled, share)
+                            val quickKey = pet?.quick?.target
+                            val counts = pet?.sample(key, enabled, share && quickKey == null)
                             if (enabled) {
                                 response.put("petBridge", JSONObject()
                                     .put("quick", if (envelope.optBoolean("quickReady")) pet?.quick?.exchange(envelope.optJSONObject("quickResult")) else null)
                                     .put("enabled", true).put("platform", "android")
                                     .put("active", foregroundActive).put("deviceId", petDeviceId)
-                                    .put("played", pet?.lastExpression).put("session", key).put("share", share).put("counts", counts))
+                                    .put("quickKey", quickKey).put("played", pet?.lastExpression).put("session", quickKey ?: key).put("share", share).put("counts", counts))
                                 envelope.optJSONObject("petExpression")?.let { item ->
                                     pet?.express(item) { targetKey ->
                                         if (!isDestroyed && !isFinishing && session === gecko && gateway == current) {

@@ -107,7 +107,7 @@
     if(!enabled||e.source!==window||e.origin!==location.origin||e.data?.type!=='oc-pet-facts'||typeof e.data.json!=='string'||e.data.json.length>2000000)return;
     try{const events=JSON.parse(e.data.json);if(!Array.isArray(events))return;for(const event of events.slice(0,4096)){if(event.type==='expression'){
       const x=event.value;
-      if(settings.petBridge?.enabled && x?.sessionKey===globalThis.ocPetSession && JSON.stringify(x).length<4096)
+      if(settings.petBridge?.enabled && x?.sessionKey===(settings.petBridge.quickKey || globalThis.ocPetSession) && JSON.stringify(x).length<4096)
         globalThis.ocPetExpression=x;
     }else if(event.type==='notice')notice=String(event.message||'').slice(0,200);else applyPetEvent(state,event);}render();}catch{/* unsupported facts remain unknown */}
   });

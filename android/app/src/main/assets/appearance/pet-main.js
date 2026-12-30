@@ -5,7 +5,7 @@
   let active = false, floating = false, options, lastSession;
   const send = () => {
     if (!active) return;
-    const session = document.querySelector('openclaw-app')?.sessionKey || '';
+    const session = window.__ocPetObserver?.currentSession() || '';
     if (lastSession !== session) {
       lastSession = session;
       window.postMessage({type:'oc-pet-session',session}, location.origin);

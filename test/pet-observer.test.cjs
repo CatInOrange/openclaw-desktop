@@ -18,7 +18,7 @@ function harness(handler, initiallyActive = true, app = null) {
     }
   }
   const window = {WebSocket: Socket};
-  const context = {window, document: {querySelector: () => app}, Date: {now: () => clock}, setInterval: cb => {intervals.push(cb); return cb;}, clearInterval() {}, setTimeout, clearTimeout};
+  const context = {window, document: {querySelector: () => app, querySelectorAll: () => app?.panes || []}, Date: {now: () => clock}, setInterval: cb => {intervals.push(cb); return cb;}, clearInterval() {}, setTimeout, clearTimeout};
   vm.runInNewContext(`(${installPetObserver.toString()})({initiallyActive:${initiallyActive}})`, context);
   const socket = new window.WebSocket('ws://test');
   socket.emit('message', {type: 'res', id: 'ui-connect', ok: true, payload: {type: 'hello-ok', features: {methods: app ? ['desktopPet.exchange'] : []}}});
@@ -168,4 +168,22 @@ test('shared bridge sends foreground and opt-in counts, ACKs once drained, never
     assert.equal(expressions().length,0);
     h.stop();
   }
+});
+
+test('Solid UI: poll only a visible unambiguous chat pane and follow session switches', async () => {
+  const pane = key => ({getClientRects:()=>[1], closest:()=>null, contains:()=>false, getAttribute:()=>key});
+  const app = {panes:[pane('agent:a:main')]};
+  const h = harness(() => ({sessions:[]}), true, app);
+  await flush();
+  const poll = () => h.drain({enabled:true, platform:'android',deviceId:'test'});
+  const calls = () => h.requests.filter(r=>r.method==='desktopPet.exchange');
+  poll(); await flush();
+  assert.equal(calls()[0].params.sessionKey,'agent:a:main');
+  app.panes.push(pane('agent:b:main'));
+  h.advance(2000); poll(); await flush();
+  assert.equal(calls().length,1);
+  app.panes[0].getClientRects=()=>[];
+  poll(); await flush();
+  assert.equal(calls()[1].params.sessionKey,'agent:b:main');
+  h.stop();
 });

@@ -11,11 +11,21 @@ function installPetObserver({initiallyActive = true} = {}) {
   let bridge = false, exchanging = false, nextExchange = 0, batch = {}, channel = '', pendingExpression;
   const delivered = new Map();
   let health = 'offline', polled = 0;
+  function currentSession() {
+    const root = document.querySelector('openclaw-app');
+    const panes = Array.from(document.querySelectorAll?.('[data-chat-session-key]') || []);
+    // Solid Control UI stores the key on the chat pane, not the app host.
+    // Never guess from sidebar rows or hidden panes.
+    const visible = panes.filter(p => p.getClientRects().length && !p.closest('[hidden],[aria-hidden="true"]'));
+    const focused = visible.filter(p => p.contains(document.activeElement));
+    const candidates = focused.length ? focused : visible;
+    const value = panes.length ? (candidates.length === 1 ? candidates[0].getAttribute('data-chat-session-key') : '') : root?.sessionKey;
+    return typeof value === 'string' && value.length <= 512 && /^agent:[^:]+:.+/.test(value) ? value : '';
+  }
   function exchange(options) {
     const mobile = options?.platform === 'android';
     const enabled = ready && active && (bridge || mobile) && options?.enabled && options.deviceId;
-    const current = enabled && document.querySelector('openclaw-app')?.sessionKey;
-    const sessionKey = typeof current === 'string' && /^agent:[^:]+:.+/.test(current) ? current : '';
+    const sessionKey = enabled ? currentSession() : '';
     const next = sessionKey && JSON.stringify([options.deviceId, sessionKey]);
     const changed = next !== channel;
     if (changed) {
@@ -224,6 +234,7 @@ function installPetObserver({initiallyActive = true} = {}) {
   const timer = setInterval(() => { if (ready) void refresh(); }, 15000);
   const fastTimer = setInterval(() => { if (ready && dirty) void refresh(); }, 500);
   Object.defineProperty(window, '__ocPetObserver', {configurable: true, value: {
+    currentSession,
     status: () => ({health, polled}),
     drain: options => {exchange(options);return events.splice(0); },
     setActive: value => {

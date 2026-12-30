@@ -152,6 +152,8 @@ internal class PetWindow(
     private val prefs = displayContext.getSharedPreferences("companion", Context.MODE_PRIVATE)
     private val wm by lazy { displayContext.getSystemService(WindowManager::class.java) }
     private var player: WebView? = null
+    var blockedScreenRequests = 0L
+        private set
     private var touch: PetTouch? = null
     private var ready = false
     private var paused = false
@@ -290,7 +292,13 @@ internal class PetWindow(
                 setFitInsetsTypes(0)
             }
         }
-        val view = WebView(displayContext)
+        // Decorative playback must not keep the display awake. Scope this to the pet only.
+        val view = object : WebView(displayContext) {
+            override fun setKeepScreenOn(keepScreenOn: Boolean) {
+                if (keepScreenOn) this@PetWindow.blockedScreenRequests++
+                super.setKeepScreenOn(false)
+            }
+        }
         player = view
         view.setBackgroundColor(Color.TRANSPARENT)
         view.settings.apply {

@@ -560,7 +560,8 @@ class MainActivity : Activity() {
                     else -> bridgeHealth
                 }
                 val poll = if (lastPoll > 0) "${age} 秒前" else "暂无"
-                diagnostic.text = "桥接：$state · 上次成功轮询：$poll\n${pet?.playback.orEmpty()}"
+                diagnostic.text = "桥接：$state · 上次成功轮询：$poll\n${pet?.playback.orEmpty()}" +
+                    (pet?.let { "\n本次桌宠常亮请求：已拦截 ${it.blockedScreenRequests} 次" } ?: "")
                 testButton.isEnabled = pet != null
                 diagnostic.postDelayed(this, 1000)
             }

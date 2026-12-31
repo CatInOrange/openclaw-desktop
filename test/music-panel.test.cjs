@@ -13,7 +13,7 @@ test('only packaged top-frame music view can invoke commands; remote UI has no m
   constructor(opts){views.push(this);options=opts;wc=this.webContents=new EventEmitter();Object.assign(wc,{mainFrame:{url:''},send(){},isDestroyed:()=>false,close(){},setWindowOpenHandler(){},loadURL(url){this.mainFrame.url=url;return Promise.resolve();}});}
   setBounds(b){this.bounds=b;}setVisible(v){this.visible=v;}setBackgroundColor(){}
  }
- const panel=createMusicPanel({platform:'win32',app:{getPath:()=>'/unused'},win:{contentView:{addChildView(){}},isDestroyed:()=>false,getContentSize:()=>[1200,800],isFullScreen:()=>false},WebContentsView:View,ipcMain:{handle:(name,handler)=>handlers.set(name,handler)}});
+ const panel=createMusicPanel({platform:'win32',app:{getPath:()=>'/unused'},win:Object.assign(new EventEmitter(),{isVisible:()=>true,isMinimized:()=>false,contentView:{addChildView(){}},isDestroyed:()=>false,getContentSize:()=>[1200,800],isFullScreen:()=>false}),WebContentsView:View,ipcMain:{handle:(name,handler)=>handlers.set(name,handler)}});
  const invoke=handlers.get('music:command'),event={sender:wc,senderFrame:wc.mainFrame};
  assert.equal(options.webPreferences.nodeIntegration,false);assert.equal(options.webPreferences.sandbox,true);
  assert.throws(()=>invoke({...event,sender:{}},'next'),/Untrusted/);

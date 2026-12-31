@@ -210,17 +210,12 @@ test('Android quick chat matches run and session and never previews unmarked tex
   h.stop();
 });
 
-test('Android retrieves bounded inline avatars with bounded retry and gates handoff', async () => {
-  const h = harness(req => req.method==='agent.identity.get' ? {avatar:req.params.agentId==='main'?'data:image/webp;base64,AAAA':'https://example.org/img'}:{sessions:[]}, true, null, true);
+test('Android quick chat is ready without remote portrait requests', async () => {
+  const h = harness(() => ({sessions:[]}), true, null, true);
   const api=h.window.__ocPetObserver;
   assert.equal(api.quickHealth().quickReady,true);
   await flush();
-  const data=api.quickHealth().portraits;
-  assert.equal(data.main,'data:image/webp;base64,AAAA');
-  assert.equal(data.lisuxin,'');
-  h.advance(30001); api.quickHealth(); await flush();
-  assert.equal(api.quickHealth().portraits.main,data.main);
-  assert.equal(h.requests.filter(r=>r.method==='agent.identity.get').length,6);
+  assert.equal(h.requests.some(r=>r.method==='agent.identity.get'),false);
   h.socket.emit('close');
   assert.equal(api.quickHealth().quickReady,false);
   h.stop();

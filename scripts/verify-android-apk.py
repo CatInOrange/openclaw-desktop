@@ -5,7 +5,7 @@ from pathlib import Path
 parser=argparse.ArgumentParser()
 parser.add_argument('apk',type=Path)
 parser.add_argument('--build-tools',type=Path,required=True)
-parser.add_argument('--expected-version',default='0.5.4')
+parser.add_argument('--expected-version',default='0.5.5')
 args=parser.parse_args()
 root=Path(__file__).resolve().parent.parent
 apk=args.apk.resolve()
@@ -27,6 +27,8 @@ for forbidden in ['android.permission.RECORD_AUDIO','android.permission.CAMERA',
 xml=run('aapt','dump','xmltree',str(apk),'AndroidManifest.xml')
 assert re.search(r'android:allowBackup[^\n]*=\(type 0x12\)0x0\b',xml),'Backup must not export WebView credentials'
 with zipfile.ZipFile(apk) as archive:
+    assert archive.read("assets/companion.dat") == (root/"android/app/src/main/assets/companion.dat").read_bytes()
+    assert not any(n.endswith(("/pet_main.webp","/pet_yulinglong.webp","/pet_lisuxin.webp")) for n in archive.namelist())
     names=archive.namelist()
     assert 'android.permission.SYSTEM_ALERT_WINDOW' in badging
     expected_clips = {'assets/pet/'+f.name:f for f in (root/'assets/pet').glob('*.webm')}

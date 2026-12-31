@@ -19,7 +19,7 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
     private val prefs = c.getSharedPreferences("companion", Context.MODE_PRIVATE)
     private val names = listOf("晚秋", "玲珑", "素心")
     private val ids = listOf("main", "yulinglong", "lisuxin")
-    private val tints = listOf("#C7BDFF", "#FFBACC", "#92E5D6")
+    private val tints = listOf("#F6DCC2", "#DED0FF", "#FFD598")
     private var panel: View? = null
     private var pending: JSONObject? = null
         set(value) {
@@ -29,28 +29,21 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
     var onBusy: ((Boolean) -> Unit)? = null
     val busy get() = pending != null
     private var saved: Pair<Int,String>? = null
-    private val portraits = mutableMapOf<Int, android.graphics.Bitmap>()
-    val portraitOwner = UUID.randomUUID().toString()
-    var portraitStatus = "等待图片"
-        private set
-    private var updateFaces: (() -> Unit)? = null
-    fun portraits(data: JSONObject?) {
-        if (data == null) return
-        ids.forEachIndexed { i, id ->
-            val uri = data.optString(id)
-            if (uri.length !in 24..131072 || !uri.startsWith("data:image/")) return@forEachIndexed
-            runCatching {
-                val bytes = android.util.Base64.decode(uri.substringAfter("base64,"), android.util.Base64.DEFAULT)
-                val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-                if (opts.outWidth in 1..512 && opts.outHeight in 1..512) {
-                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { portraits[i] = it }
-                }
-            }
+    // Offline packaging only: the embedded key prevents casual preview, not extraction.
+    private val faces by lazy {
+        val pack = c.assets.open("companion.dat").use { it.readBytes() }
+        val key = android.util.Base64.decode("ie8+wnkGwSfdjvau0NBj9Op2vuh3XuVEW1teLMJRxRE=", android.util.Base64.DEFAULT)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"),
+            javax.crypto.spec.GCMParameterSpec(128, pack.copyOfRange(0, 12)))
+        val data = java.nio.ByteBuffer.wrap(cipher.doFinal(pack, 12, pack.size - 12))
+        List(ids.size) {
+            val size = data.int
+            require(size in 1..data.remaining())
+            val bytes = ByteArray(size)
+            data.get(bytes)
+            requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, 0, size))
         }
-        val supplied = ids.count { data.optString(it).startsWith("data:image/") }
-        portraitStatus = "收到 $supplied 张 · 已解码 ${portraits.size}/3"
-        updateFaces?.invoke()
     }
     private var handed = false
     var navigate: ((String) -> Unit)? = null
@@ -70,10 +63,9 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
     private fun hide() {
         panel?.let { runCatching { wm.removeViewImmediate(it) } }
         panel = null
-        updateFaces = null
     }
     fun lock() { hide(); pending = null; saved = null }
-    fun reset() { lock(); navigate = null; onBusy = null; portraits.clear() }
+    fun reset() { lock(); navigate = null; onBusy = null }
     private fun mount(v: View, editor: Boolean): Boolean {
         val base = anchor()?.layoutParams as? W ?: return false
         val params = W(minOf(dp(420), c.resources.displayMetrics.widthPixels - dp(24)),
@@ -117,33 +109,25 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
         }.apply {
             orientation = LinearLayout.VERTICAL
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(
-                Color.parseColor(listOf("#E0474168", "#E056394E", "#E02D5158")[i]),
-                Color.parseColor("#EB24273E"), Color.parseColor("#EF101527")
+                Color.parseColor(listOf("#ED55484A", "#EA65558E", "#ED81503D")[i]),
+                Color.parseColor(listOf("#EF29262C", "#ED39305A", "#EF51312D")[i]),
+                Color.parseColor(listOf("#F314151A", "#F11C1D39", "#F22B1C22")[i])
             )).apply {
-                cornerRadius = dp(29).toFloat()
+                cornerRadius = dp(listOf(20, 30, 25)[i]).toFloat()
                 setStroke(dp(1), 0x50FFFFFF)
             }
             setPadding(dp(14), dp(10), dp(14), dp(14))
         }
         val head = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
-        val faces = mutableListOf<() -> Unit>()
         fun face(index: Int, size: Int) = FrameLayout(c).apply {
             background = shape("#FAFFFFFF", tints[index], size)
-            val fallback = label(names[index].takeLast(1), size / 2).apply {
-                setTextColor(Color.parseColor("#28273E"))
-            }
-            addView(fallback, -1, -1)
             val image = ImageView(c).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 background = shape("#28273E", "#20243B", size)
                 clipToOutline = true
             }
             addView(image, FrameLayout.LayoutParams(dp(size - 4), dp(size - 4), Gravity.CENTER))
-            faces.add {
-                val bitmap = portraits[index]
-                image.setImageBitmap(bitmap)
-                image.visibility = if (bitmap == null) View.GONE else View.VISIBLE
-            }
+            image.setImageBitmap(faces[index])
         }
         head.addView(face(i, 48).apply {
             contentDescription = "打开${names[i]}主会话"
@@ -176,9 +160,14 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), 0, 0, 0)
             addView(label(names[i] + "  ▾", 17).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD })
-            addView(label("主会话", 12).apply { setTextColor(Color.parseColor(tint)) })
+            addView(label(listOf("月下  ·  主会话", "星屿  ·  主会话", "暖茶  ·  主会话")[i], 12).apply { setTextColor(Color.parseColor(tint)) })
             setOnClickListener { chooser.visibility = if (chooser.visibility == View.GONE) View.VISIBLE else View.GONE }
         }, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(label(listOf("☾", "✧  ✦  ✧", "❀")[i], 20).apply {
+            setTextColor(Color.parseColor(tint))
+            alpha = 0.7f
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, dp(72), dp(44))
         head.addView(label("×", 22).apply {
             background = shape("#18FFFFFF", "#08FFFFFF", 24)
             contentDescription = "关闭"
@@ -210,11 +199,11 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
         }
         val row = LinearLayout(c).apply {
             gravity = Gravity.CENTER_VERTICAL
-            background = shape("#6810172A", "#44141930", 28)
+            background = shape("#55100D18", "#2A120C1F", listOf(14, 28, 19)[i])
             setPadding(dp(10), dp(5), dp(5), dp(5))
             addView(input, LinearLayout.LayoutParams(0, dp(46), 1f))
             addView(label("↑", 24).apply {
-                background = shape("#FFFFFF", tint, 24)
+                background = shape("#FFFFFF", tint, listOf(12, 24, 16)[i])
                 setTextColor(Color.parseColor("#272544"))
                 contentDescription = "发送"
                 filterTouchesWhenObscured = true
@@ -223,8 +212,6 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
         }
         card.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
         if (!mount(card, true)) { note("无法打开小窗"); return }
-        updateFaces = { faces.forEach { it() } }
-        updateFaces?.invoke()
         input.requestFocus()
         input.postDelayed({ if (panel === card) c.getSystemService(InputMethodManager::class.java).showSoftInput(input, 0) }, 180)
     }

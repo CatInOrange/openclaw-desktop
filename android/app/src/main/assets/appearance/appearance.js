@@ -3,7 +3,6 @@
 (() => {
   let mediaUrl, pending = false, stopped = false, retryAt = 0;
   let status = {state: 'starting'};
-  let portraitOwner, delivered;
   async function sample() {
     if (pending || stopped) return;
     pending = true;
@@ -11,19 +10,12 @@
     try {
       const petExpression = globalThis.ocPetExpression;
       globalThis.ocPetExpression = null;
-      const batch = globalThis.ocPortraits;
-      const portraits = batch && batch !== delivered ? JSON.stringify(batch) : undefined;
       const wire = await browser.runtime.sendNativeMessage('appearance', {type: 'settings', status,
-        portraits, quickReady:!!globalThis.ocReady, quickResult: globalThis.ocQuickResult, health: globalThis.ocHealth || '', polled: globalThis.ocPoll || 0,
+        quickReady:!!globalThis.ocReady, quickResult: globalThis.ocQuickResult, health: globalThis.ocHealth || '', polled: globalThis.ocPoll || 0,
         petSession: globalThis.ocPetSession || '', petExpression, petAction: globalThis.ocPetAction || 'unknown'});
 
       stage = 'settings-decode';
       const settings = typeof wire === 'string' ? JSON.parse(wire) : wire;
-      if (portraitOwner !== settings?.portraitOwner) {
-        portraitOwner = settings?.portraitOwner;
-        delivered = undefined;
-      }
-      if (settings?.portraitAccepted && portraits) delivered = batch;
       globalThis.ocApplyPetSettings?.(settings);
       if (!settings?.allowed) { status = {state: 'origin-denied'}; return; }
       if (Date.now() < retryAt) return;

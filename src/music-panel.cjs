@@ -38,8 +38,15 @@ function createMusicPanel({app, win, WebContentsView, ipcMain, safeStorage, onMu
     const heart=state.track?.liked===true && current.track?.liked===false && current.track.id===state.track.id;
     if(heart || current.playing!==state.playing) onMusic?.(!!state.playing,heart);
     current=state; layout();
-    if(!wc.isDestroyed()) wc.send('music:state',{...state,theme});
+    renderState(state);
   }});
+  function renderState(state){
+    if(!stopped&&!wc.isDestroyed()&&!win.isDestroyed())
+      wc.send('music:state',{...state,theme,backgrounded:!visible||win.isMinimized()||!win.isVisible()});
+  }
+  const lifecycle=['minimize','restore','hide','show'];
+  const refreshWindow=()=>renderState(controller.state);
+  for(const event of lifecycle)win.on(event,refreshWindow);
   function layout() {
     if(stopped || win.isDestroyed()) return;
     strip.setBounds(musicBounds(win.getContentSize()[0],false,platform,win.isFullScreen()));
@@ -73,9 +80,9 @@ function createMusicPanel({app, win, WebContentsView, ipcMain, safeStorage, onMu
   loadStrip();
   void wc.loadURL(url).catch(()=>{});
   return {
-    update(next) {visible = next.visible;theme=next.theme;layout(); if(!wc.isDestroyed()) wc.send('music:state',{...controller.state,theme});},
+    update(next) {visible = next.visible;theme=next.theme;layout(); renderState(controller.state);},
     raise() {if(!stopped){win.contentView.addChildView(view);win.contentView.addChildView(strip);}},
-    stop() {stopped=true;controller.stop();if(!bar.isDestroyed())bar.close();if(!wc.isDestroyed()) wc.close();},
+    stop() {stopped=true;for(const event of lifecycle)win.off(event,refreshWindow);controller.stop();if(!bar.isDestroyed())bar.close();if(!wc.isDestroyed()) wc.close();},
   };
 }
 module.exports={createMusicPanel,musicBounds};

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src https:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' https:; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <title>心动音乐</title><link rel="stylesheet" href="music.css"></head>
 <body>
 <nav aria-label="音乐控制" id="strip">
@@ -10,17 +10,17 @@
 <button id="panel" title="展开音乐面板" aria-label="展开音乐面板" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></svg></button>
 </nav>
 <section id="card" hidden aria-label="心动音乐">
-<div id="scene"><img src="sunset.png" alt=""><img src="bamboo.png" alt=""></div>
+<div id="scene" aria-hidden="true"><img src="sunset.png" alt=""><img src="bamboo.png" alt=""><video muted loop playsinline preload="none" src="sunset.mp4"></video><video muted loop playsinline preload="none" src="bamboo.mp4"></video></div>
 <div id="glow"></div><div id="dragZone"></div>
 <header>心 动 音 乐　 /　 NOW PLAYING</header>
-<div id="disc"><i></i></div>
+<canvas id="ring" width="800" height="800" aria-hidden="true"></canvas><div id="disc"><i></i></div>
 <div id="lines"></div>
-<div id="tools"><button id="switchScene">午后琴房 ⇄</button></div>
+
 <footer><time id="elapsed">0:00</time><input id="seek" type="range" aria-label="播放进度" step=".1" min="0" value="0"><time id="total">0:00</time></footer>
 <h1 id="name">听点什么？</h1><p id="artist"></p>
 <p id="status" role="status" aria-live="polite"></p>
 <img id="qr" alt="使用网易云音乐 App 扫码登录" hidden>
-<div class="account"><button id="login">扫码登录</button><details id="settings" hidden><summary aria-label="音乐设置">⚙</summary><button id="logout" hidden>退出登录</button></details></div>
+<div class="account"><button id="switchScene">午后琴房 ⇄</button><button id="login">扫码登录</button><details id="settings" hidden><summary aria-label="音乐设置">⚙</summary><button id="logout" hidden>退出登录</button></details></div>
 
 </section><audio id="audio" preload="auto"></audio>
-<script src="room.js"></script><script src="music.js"></script></body></html>
+<script src="spectrum.js"></script><script src="room.js"></script><script src="music.js"></script></body></html>

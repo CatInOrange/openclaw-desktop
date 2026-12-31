@@ -16,6 +16,27 @@ function parseLines(raw) {
 if(typeof window==='undefined') module.exports={parseLines};
 else {
   const el=id=>document.getElementById(id);
+  const films=[...document.querySelectorAll('#scene video')];
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  function refreshFilms(){
+    const open=document.body.classList.contains('open')&&!document.hidden&&!reduced.matches;
+    const selected=Number(document.body.classList.contains('bamboo'));
+    films.forEach((film,i)=>{
+      if(!open||i!==selected){
+        film.pause();
+        film.classList.remove('visible');
+      }else if(film.paused&&!film.error){
+        film.muted=true;
+        film.play().catch(()=>{if(film.paused)film.classList.remove('visible');});
+      }
+    });
+  }
+  for(const film of films){
+    film.onplaying=()=>{if(!film.paused)film.classList.add('visible');};
+    film.onerror=()=>film.classList.remove('visible');
+  }
+  document.addEventListener('visibilitychange',refreshFilms);
+  reduced.addEventListener('change',refreshFilms);
   let media,rows=[],active=-2,request=0,loaded=false;
   const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
   function sync(){
@@ -51,13 +72,16 @@ else {
     sync();
   }
   window.updateRoom=(state,audio)=>{
+    const visible=state.expanded&&!state.backgrounded;
+    window.updateSpectrum?.(audio,visible && state.playing);
     if(state.expanded && !document.body.classList.contains('open'))wake();
     if(media!==audio){
       media=audio;request++;loaded=false;rows=[];active=-2;el('lines').replaceChildren();
       audio.ontimeupdate=audio.onloadedmetadata=sync;
     }
-    document.body.classList.toggle('open',!!state.expanded);
+    document.body.classList.toggle('open',!!visible);
     document.body.classList.toggle('running',!!state.playing);
+    refreshFilms();
     if(!state.expanded)return;
     sync();
     if(state.track&&!loaded){
@@ -68,10 +92,15 @@ else {
       });
     }
   };
+  el('seek').onpointermove=e=>{
+    const box=e.target.getBoundingClientRect();
+    e.target.title=clock(Number(e.target.max)*Math.max(0,Math.min(1,(e.clientX-box.left)/box.width)));
+  };
   el('seek').oninput=e=>{media.currentTime=Number(e.target.value);sync();};
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!el('card').hidden)el('panel').click();});
   el('switchScene').onclick=()=>{
     const bamboo=document.body.classList.toggle('bamboo');
+    refreshFilms();
     el('switchScene').textContent=bamboo?'竹影午眠 ⇄':'午后琴房 ⇄';
   };
 }

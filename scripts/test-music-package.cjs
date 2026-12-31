@@ -5,7 +5,7 @@ const {spawnSync}=require('node:child_process');const assert=require('node:asser
 const {extractFile,statFile}=require('@electron/asar');
 const resources=path.resolve(process.argv[2]||'dist/win-unpacked/resources');
 const archive=path.join(resources,'app.asar');
-for(const name of ['music-api.cjs','music-worker.cjs','music-controller.cjs','music-panel.cjs','music-preload.cjs','music-strip.html','music-strip.js','room.js','music.html','music.js','music.css'])assert.ok(extractFile(archive,path.normalize('src/'+name)).length);
+for(const name of ['music-api.cjs','music-worker.cjs','music-controller.cjs','music-panel.cjs','music-preload.cjs','music-strip.html','music-strip.js','room.js','spectrum.js','sunset.mp4','bamboo.mp4','music.html','music.js','music.css'])assert.ok(extractFile(archive,path.normalize('src/'+name)).length);
 assert.equal(statFile(archive,path.normalize('src/music-worker.cjs')).unpacked,true);
 assert.ok(!statFile(archive,path.normalize('node_modules/@neteasecloudmusicapienhanced/api/module/song_url.js')).unpacked, 'music dependencies must stay in asar');
 const root=path.dirname(resources);

@@ -8,10 +8,10 @@ test('music strip and panel stay clear of native captions and track fullscreen p
  assert.deepEqual(musicBounds(1200,false,'win32',true),{x:1048,y:0,width:152,height:48});
 });
 test('only packaged top-frame music view can invoke commands; remote UI has no music bridge',async()=>{
- let wc,options;const handlers=new Map();
+ const views=[];let wc,options;const handlers=new Map();
  class View {
-  constructor(opts){options=opts;wc=this.webContents=new EventEmitter();Object.assign(wc,{mainFrame:{url:''},send(){},isDestroyed:()=>false,close(){},setWindowOpenHandler(){},loadURL(url){this.mainFrame.url=url;return Promise.resolve();}});}
-  setBounds(){}setVisible(){}setBackgroundColor(){}
+  constructor(opts){views.push(this);options=opts;wc=this.webContents=new EventEmitter();Object.assign(wc,{mainFrame:{url:''},send(){},isDestroyed:()=>false,close(){},setWindowOpenHandler(){},loadURL(url){this.mainFrame.url=url;return Promise.resolve();}});}
+  setBounds(b){this.bounds=b;}setVisible(v){this.visible=v;}setBackgroundColor(){}
  }
  const panel=createMusicPanel({app:{getPath:()=>'/unused'},win:{contentView:{addChildView(){}},isDestroyed:()=>false,getContentSize:()=>[1200,800],isFullScreen:()=>false},WebContentsView:View,ipcMain:{handle:(name,handler)=>handlers.set(name,handler)}});
  const invoke=handlers.get('music:command'),event={sender:wc,senderFrame:wc.mainFrame};
@@ -21,6 +21,11 @@ test('only packaged top-frame music view can invoke commands; remote UI has no m
  assert.throws(()=>invoke(event,'arbitrary-url'),/Unsupported/);
  assert.equal(invoke(event,'initial').playing,false);
  await invoke(event,'panel');assert.equal(invoke(event,'initial').expanded,true);
+ panel.update({visible:true,theme:{}});
+ const [strip,room]=views,bar=strip.webContents,top={sender:bar,senderFrame:bar.mainFrame};
+ const bounds=strip.bounds;assert.ok(strip.visible && room.visible);assert.ok(bounds.y+48<=room.bounds.y);
+ assert.throws(()=>invoke(top,"logout"),/Unsupported/);
+ for(const open of [false,true,false]){await invoke(top,"panel");assert.equal(room.visible,open);assert.equal(strip.visible,true);assert.deepEqual(strip.bounds,bounds);assert.equal(invoke(top,"initial").expanded,open);}
  panel.stop();
 });
 test('expanded music fills the available area under captions',()=>{

@@ -30,6 +30,7 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
     val busy get() = pending != null
     private var saved: Pair<Int,String>? = null
     private val portraits = mutableMapOf<Int, android.graphics.Bitmap>()
+    private var updateFaces: (() -> Unit)? = null
     fun portraits(data: JSONObject?) {
         if (data == null) return
         ids.forEachIndexed { i, id ->
@@ -44,6 +45,7 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
                 }
             }
         }
+        updateFaces?.invoke()
     }
     private var handed = false
     var navigate: ((String) -> Unit)? = null
@@ -63,6 +65,7 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
     private fun hide() {
         panel?.let { runCatching { wm.removeViewImmediate(it) } }
         panel = null
+        updateFaces = null
     }
     fun lock() { hide(); pending = null; saved = null }
     fun reset() { lock(); navigate = null; onBusy = null; portraits.clear() }
@@ -108,24 +111,39 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
             }
         }.apply {
             orientation = LinearLayout.VERTICAL
-            background = shape("#302E50", "#171C31", 26)
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(
+                Color.parseColor(listOf("#E0474168", "#E056394E", "#E02D5158")[i]),
+                Color.parseColor("#EB24273E"), Color.parseColor("#EF101527")
+            )).apply {
+                cornerRadius = dp(29).toFloat()
+                setStroke(dp(1), 0x50FFFFFF)
+            }
             setPadding(dp(14), dp(10), dp(14), dp(14))
         }
         val head = LinearLayout(c).apply { gravity = Gravity.CENTER_VERTICAL }
-        val portrait = portraits[i]
-        if (portrait != null) head.addView(ImageView(c).apply {
-            setImageBitmap(portrait)
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            background = shape(tint, "#FFFFFF", 24)
-            clipToOutline = true
+        val faces = mutableListOf<() -> Unit>()
+        fun face(index: Int, size: Int) = FrameLayout(c).apply {
+            background = shape("#FAFFFFFF", tints[index], size)
+            val fallback = label(names[index].takeLast(1), size / 2).apply {
+                setTextColor(Color.parseColor("#28273E"))
+            }
+            addView(fallback, -1, -1)
+            val image = ImageView(c).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = shape("#28273E", "#20243B", size)
+                clipToOutline = true
+            }
+            addView(image, FrameLayout.LayoutParams(dp(size - 4), dp(size - 4), Gravity.CENTER))
+            faces.add {
+                val bitmap = portraits[index]
+                image.setImageBitmap(bitmap)
+                image.visibility = if (bitmap == null) View.GONE else View.VISIBLE
+            }
+        }
+        head.addView(face(i, 48).apply {
             contentDescription = "打开${names[i]}主会话"
             setOnClickListener { full(i) }
-        }, dp(42), dp(42)) else head.addView(label(listOf("☾","✿","✧")[i], 23).apply {
-            background = shape(tint, "#FFFFFF", 24)
-            setTextColor(Color.parseColor("#302D56"))
-            contentDescription = "打开${names[i]}主会话"
-            setOnClickListener { full(i) }
-        }, dp(42), dp(42))
+        }, dp(48), dp(48))
         val input = EditText(c).apply {
             background = null
             setTextColor(Color.WHITE)
@@ -140,17 +158,27 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
         }
         val chooser = LinearLayout(c).apply { visibility = View.GONE }
         names.forEachIndexed { j, name ->
-            chooser.addView(label(name, 15).apply {
-                setTextColor(Color.parseColor(tints[j]))
+            chooser.addView(LinearLayout(c).apply {
+                gravity = Gravity.CENTER
+                if (j == i) background = shape("#23FFFFFF", "#0CFFFFFF", 20)
+                addView(face(j, 30), dp(30), dp(30))
+                addView(label("  $name", 14).apply { setTextColor(Color.parseColor(tints[j])) })
                 setOnClickListener { show(j, input.text.toString()) }
-            }, LinearLayout.LayoutParams(0, dp(44), 1f))
+            }, LinearLayout.LayoutParams(0, dp(48), 1f))
         }
-        head.addView(label(names[i] + "  ▾", 17).apply {
+        head.addView(LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, 0, 0)
+            addView(label(names[i] + "  ▾", 17).apply { typeface = android.graphics.Typeface.DEFAULT_BOLD })
+            addView(label("主会话", 12).apply { setTextColor(Color.parseColor(tint)) })
             setOnClickListener { chooser.visibility = if (chooser.visibility == View.GONE) View.VISIBLE else View.GONE }
-        }, dp(84), dp(48))
-        head.addView(label("主会话", 12).apply { setTextColor(Color.parseColor(tint)); gravity = Gravity.CENTER_VERTICAL },
-            LinearLayout.LayoutParams(0, dp(48), 1f))
-        head.addView(label("×", 24).apply { contentDescription = "关闭"; setOnClickListener { hide() } }, dp(44), dp(48))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        head.addView(label("×", 22).apply {
+            background = shape("#18FFFFFF", "#08FFFFFF", 24)
+            contentDescription = "关闭"
+            setOnClickListener { hide() }
+        }, dp(44), dp(44))
         card.addView(head)
         card.addView(chooser)
         fun submit() {
@@ -177,19 +205,21 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
         }
         val row = LinearLayout(c).apply {
             gravity = Gravity.CENTER_VERTICAL
-            background = shape("#191C33", "#20243E", 21)
+            background = shape("#6810172A", "#44141930", 28)
             setPadding(dp(10), dp(5), dp(5), dp(5))
             addView(input, LinearLayout.LayoutParams(0, dp(46), 1f))
             addView(label("↑", 24).apply {
-                background = shape("#FFFFFF", tint, 18)
+                background = shape("#FFFFFF", tint, 24)
                 setTextColor(Color.parseColor("#272544"))
                 contentDescription = "发送"
                 filterTouchesWhenObscured = true
                 setOnClickListener { submit() }
             }, dp(46), dp(46))
         }
-        card.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(9) })
+        card.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
         if (!mount(card, true)) { note("无法打开小窗"); return }
+        updateFaces = { faces.forEach { it() } }
+        updateFaces?.invoke()
         input.requestFocus()
         input.postDelayed({ if (panel === card) c.getSystemService(InputMethodManager::class.java).showSoftInput(input, 0) }, 180)
     }

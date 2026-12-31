@@ -10,10 +10,11 @@
     try {
       const petExpression = globalThis.ocPetExpression;
       globalThis.ocPetExpression = null;
+      const portraits = globalThis.ocPortraits;
       const wire = await browser.runtime.sendNativeMessage('appearance', {type: 'settings', status,
-        portraits:globalThis.ocPortraits, quickReady:!!globalThis.ocReady, quickResult: globalThis.ocQuickResult, health: globalThis.ocHealth || '', polled: globalThis.ocPoll || 0,
+        portraits, quickReady:!!globalThis.ocReady, quickResult: globalThis.ocQuickResult, health: globalThis.ocHealth || '', polled: globalThis.ocPoll || 0,
         petSession: globalThis.ocPetSession || '', petExpression, petAction: globalThis.ocPetAction || 'unknown'});
-      globalThis.ocPortraits=undefined;
+      if (globalThis.ocPortraits === portraits) globalThis.ocPortraits=undefined;
       stage = 'settings-decode';
       const settings = typeof wire === 'string' ? JSON.parse(wire) : wire;
       globalThis.ocApplyPetSettings?.(settings);

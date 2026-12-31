@@ -162,16 +162,22 @@ function installPetObserver({initiallyActive = true, quickChat = false} = {}) {
     push({type: 'approval', ...ident(p), approvalId: a.id, phase, expiresAt: a.expiresAtMs});
   }
   // Android only. Route one native submission by its idempotency key.
-  let flight, result, portraits, avatarEpoch = -1;
+  let flight, result, portraits, avatarEpoch = -1, refreshAt = 0;
   function quickHealth() {
     const quickReady = !!(active && ready && socket?.readyState === 1);
-    if (quickReady && avatarEpoch !== epoch) {
+    if (quickReady && (avatarEpoch !== epoch || Date.now() >= refreshAt)) {
       const generation = avatarEpoch = epoch;
+      refreshAt = Infinity;
+      portraits = undefined;
       Promise.all(['main','yulinglong','lisuxin'].map(async agentId => {
         const data = await request('agent.identity.get',{agentId}).catch(()=>null);
         const uri = data?.avatar;
         return [agentId, typeof uri==='string' && uri.length<=131072 && /^data:image\/(webp|png|jpeg);base64,/.test(uri) ? uri : ''];
-      })).then(entries=>{ if (epoch===generation) portraits=Object.fromEntries(entries); });
+      })).then(entries=>{
+        if (epoch !== generation) return;
+        portraits = Object.fromEntries(entries);
+        refreshAt = Date.now() + (entries.every(([,uri]) => uri) ? 120000 : 30000);
+       });
     }
     const state = {quickReady, portraits};
     portraits = undefined;

@@ -38,6 +38,7 @@ function apply(next) {
     if(source) audio.src=source;else audio.removeAttribute('src');
     audio.load();
   }
+  window.updateRoom?.(state,audio);
   if(!state.playing) {audio.pause();playPending=false;++playAttempt;}
   else if(source && audio.paused && !playPending) {
     playPending=true;const requestedToken=token, attempt=++playAttempt;

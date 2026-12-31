@@ -1,1 +1,38 @@
-:root{color-scheme:dark;font-family:"Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg,#e9edf3);background:transparent}*{box-sizing:border-box}body{margin:0;background:transparent}button{font:inherit;color:inherit;cursor:pointer;border:0;background:transparent;-webkit-app-region:no-drag;app-region:no-drag}button:focus-visible{outline:2px solid #79d9c5;outline-offset:-3px}button:disabled{opacity:.35;cursor:default}#strip{height:48px;width:152px;margin-left:auto;display:flex;align-items:stretch;-webkit-app-region:no-drag;app-region:no-drag}#strip button{padding:0;width:38px;border-radius:5px;font-size:17px}#strip #panel{width:38px;font-size:17px}#strip svg{width:18px;height:18px;display:block;margin:auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#strip button:hover{background:var(--hover,#ffffff16)}#like[aria-pressed=true]{color:#ff6c85}#strip[data-busy=true] #toggle{opacity:.55}#strip[data-error=true] #panel{color:#ffb478}#card{max-height:calc(100vh - 60px);overflow:auto;margin:4px 6px 8px;padding:18px;border:1px solid var(--border,#ffffff24);border-radius:14px;background:var(--bg,#17212d);box-shadow:0 10px 24px #0004;font-size:12px}header{display:flex;justify-content:space-between;gap:10px;align-items:center}header small,.note{opacity:.6}h1{font-size:16px;line-height:1.5;margin:18px 0 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#artist{opacity:.7;min-height:16px;margin:0}#status{line-height:1.6;min-height:20px;margin:12px 0;overflow-wrap:anywhere}#qr{display:block;width:162px;height:162px;margin:10px auto;background:white;padding:6px;border-radius:7px}.account{display:flex;gap:12px}.account button{padding:5px 8px;border-radius:5px;background:var(--hover,#ffffff16);font-size:11px}.note{font-size:10px;line-height:1.5;margin:12px 0 0}[hidden]{display:none!important}
+:root{color-scheme:dark;font-family:"Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg,#e9edf3);background:transparent}*{box-sizing:border-box}body{margin:0;background:transparent}button{font:inherit;color:inherit;cursor:pointer;border:0;background:transparent;-webkit-app-region:no-drag;app-region:no-drag}button:focus-visible{outline:2px solid #79d9c5;outline-offset:-3px}button:disabled{opacity:.35;cursor:default}#strip{height:48px;width:152px;margin-left:auto;display:flex;align-items:stretch;-webkit-app-region:no-drag;app-region:no-drag}#strip button{padding:0;width:38px;border-radius:5px;font-size:17px}#strip #panel{width:38px;font-size:17px}#strip svg{width:18px;height:18px;display:block;margin:auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}#strip button:hover{background:var(--hover,#ffffff16)}#like[aria-pressed=true]{color:#ff6c85}#strip[data-busy=true] #toggle{opacity:.55}#strip[data-error=true] #panel{color:#ffb478}
+#card{position:fixed;inset:0;overflow:hidden;background:#18202b;color:ivory;text-shadow:0 2px 12px #101322}
+#scene,#scene img,#glow,#scene:after{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 26%;transition:opacity .9s}
+#scene img+img{transform:scaleX(-1);opacity:0}
+.bamboo #scene img+img{opacity:1}
+#scene:after{content:"";background:linear-gradient(90deg,#101320bf,transparent 72%),linear-gradient(0deg,#080d18da,transparent 42%)}
+#glow{background:radial-gradient(ellipse at 4% 12%,#ffda922e,transparent 46%);animation:light 6s alternate infinite}
+@keyframes light{to{opacity:.14}}
+#card>:not(#scene,#glow){position:absolute}
+header,#name,#artist,#status{left:5%;margin:0;max-width:51%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+header{top:5%;font-size:11px;letter-spacing:3px;color:#ffe8c7}
+#name{top:9%;font-size:min(4.7vh,3.4vw);letter-spacing:.07em}
+#artist{top:16%;font-size:2.2vh}
+#status{bottom:10%;font-size:12px;max-width:32%}
+#tools,.account{right:4%}
+#tools{top:5%}.account{bottom:9%}
+#tools button,.account button{border:1px solid #ffffff36;background:#14182752;backdrop-filter:blur(14px);border-radius:24px;padding:8px 16px;font-size:13px;margin-left:8px}
+#tools button:hover,.account button:hover{background:#ffffff36}
+#disc{left:16%;top:50%;translate:-50% -50%;width:min(22vw,39vh);aspect-ratio:1;border-radius:50%;background:conic-gradient(#0007,#fff2,#0008,#fff2,#0007),repeating-radial-gradient(#111216 0 2px,#26272b 3px);box-shadow:0 15px 35px #0008;animation:spin 28s linear infinite;animation-play-state:paused}
+.running #disc{animation-play-state:running}
+@keyframes spin{to{rotate:360deg}}
+#disc:after,#disc i{position:absolute;content:"";border-radius:50%}
+#disc i{inset:18%;background:url(sunset.png) 80% 50%/cover}
+.bamboo #disc i{background-image:url(bamboo.png);background-position:12% 50%;transform:scaleX(-1)}
+#disc:after{inset:-6%;background:repeating-conic-gradient(#fff9 0deg 1deg,transparent 1deg 4deg);mask:radial-gradient(closest-side,transparent 94%,black 95%)}
+#lines{left:29%;width:31%;top:39%;height:45%;translate:0 -50%;display:grid;place-items:center;overflow:hidden;color:#fff9;background:radial-gradient(ellipse,#10122166,transparent 72%)}
+#lines button{position:absolute;width:100%;font-size:min(2vw,3.1vh);line-height:1.2;max-height:7.7vh;overflow:hidden;overflow-wrap:anywhere;text-shadow:0 1px 6px #000,0 0 20px #000;transition:transform .55s cubic-bezier(.22,.78,.22,1),opacity .45s;opacity:.52;color:white}
+#lines [data-distance="0"]{opacity:1;font-weight:600}
+#lines [data-distance="2"]{opacity:.32}
+#lines [data-distance="3"]{opacity:0;pointer-events:none}
+#qr{top:50%;left:50%;translate:-50% -50%;width:min(45vh,260px);z-index:3;border:10px solid white}
+.open #strip{position:fixed;bottom:8%;left:50%;translate:-50%;z-index:2;color:white;justify-content:space-between;align-items:center}
+.open #strip button{height:38px;border-radius:50%}
+.open #strip #toggle{background:ivory;color:#18202b;order:1;width:46px;height:46px}
+.open #next{order:2}.open #panel{display:none}
+footer{bottom:3%;left:5%;width:90%;display:flex;align-items:center;gap:15px;font:13px monospace}
+#seek{flex:1;accent-color:ivory;height:4px;cursor:pointer}
+@media(prefers-reduced-motion:reduce){#disc,#glow{animation:none}#lines button,#scene img{transition:none}}

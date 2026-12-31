@@ -12,7 +12,7 @@ const token = path.join(require('node:os').tmpdir(), 'anonymous_token');
 if (!fs.existsSync(token)) fs.writeFileSync(token, '', {mode: 0o600});
 const request = appRequire(path.join(base, 'util/request'));
 const {cookieToJson} = appRequire(path.join(base, 'util'));
-const allowed = new Set(['login_qr_key','login_qr_create','login_qr_check','login_status','user_playlist','playlist_detail','playmode_intelligence_list','song_detail','song_url','likelist','like']);
+const allowed = new Set(['login_qr_key','login_qr_create','login_qr_check','login_status','user_playlist','playlist_detail','playmode_intelligence_list','lyric','song_detail','song_url','likelist','like']);
 parentPort.on('message', async ({id, name, args}) => {
   try {
     if (!allowed.has(name)) throw new Error('Unsupported operation');

@@ -23,3 +23,11 @@ test('only packaged top-frame music view can invoke commands; remote UI has no m
  await invoke(event,'panel');assert.equal(invoke(event,'initial').expanded,true);
  panel.stop();
 });
+test('expanded music fills the available area under captions',()=>{
+ assert.deepEqual(musicBounds(1200,true,'win32',false,false,800),{x:0,y:48,width:1200,height:752});
+});
+test('synchronized lines support offsets, multiple tags and missing timestamps',()=>{
+ const {parseLines}=require('../src/room.js');
+ assert.deepEqual(parseLines('[offset:100]\n[00:02.1][00:01.1]A\nuntimed').map(x=>x.time),[1,2]);
+ assert.deepEqual(parseLines(''),[]);
+});

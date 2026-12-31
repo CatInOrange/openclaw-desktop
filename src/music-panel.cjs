@@ -3,7 +3,11 @@ const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 const {MusicController} = require('./music-controller.cjs');
 const {createMusicApi, createMusicVault} = require('./music-api.cjs');
-function musicBounds(width, expanded, platform, fullscreen, qr = false) {
+function musicBounds(width, expanded, platform, fullscreen, qr = false, height) {
+  if(expanded && height){
+    const y=fullscreen?0:48;
+    return {x:0,y,width,height:Math.max(1,height-y)};
+  }
   const controls = platform === 'win32' && !fullscreen ? 144 : 0;
   const panelWidth = expanded ? 320 : 152;
   return {x:Math.max(0,width-controls-panelWidth),y:platform !== 'win32' && !fullscreen ? 32 : 0,width:panelWidth,height:expanded?(qr?520:280):48};
@@ -27,13 +31,18 @@ function createMusicPanel({app, win, WebContentsView, ipcMain, safeStorage, onMu
   }});
   function layout() {
     if(stopped || win.isDestroyed()) return;
-    view.setBounds(musicBounds(win.getContentSize()[0],Boolean(current.expanded),platform,win.isFullScreen(),Boolean(current.qr)));
+    view.setBounds(musicBounds(win.getContentSize()[0],Boolean(current.expanded),platform,win.isFullScreen(),Boolean(current.qr),win.getContentSize()[1]));
     view.setVisible(visible);
   }
   const actions = new Set(['panel','toggle','next','like','login','logout','ended','failed','playing','blocked']);
   ipcMain.handle('music:command',(event,action,token)=>{
     if(event.sender!==wc || event.senderFrame!==wc.mainFrame || event.senderFrame.url!==url) throw new Error('Untrusted sender');
     if(action === 'initial') return {...controller.state,theme};
+    if(action==='lyrics'){
+      const id=current.track?.id;
+      if(!id || token!==current.token || !current.expanded) return '';
+      return api.call('lyric',{id}).then(body=>String(body?.lrc?.lyric||'').slice(0,120000)).catch(()=>'');
+    }
     if(!actions.has(action)) throw new Error('Unsupported music action');
     if(['ended','failed','playing','blocked'].includes(action) && !Number.isSafeInteger(token)) return;
     return controller.command(action,token);

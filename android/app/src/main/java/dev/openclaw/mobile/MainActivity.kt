@@ -387,7 +387,15 @@ class MainActivity : Activity() {
                                 it.length in 9..512 && it.matches(Regex("agent:[^:]+:.+"))
                             }.orEmpty()
                             val pet = PetService.currentPet()
-                            pet?.quick?.portraits(envelope.optJSONObject("portraits"))
+                            pet?.quick?.let { chat ->
+                                response.put("portraitOwner", chat.portraitOwner)
+                                envelope.optString("portraits").takeIf { it.length in 2..400000 }?.let { raw ->
+                                    runCatching { JSONObject(raw) }.getOrNull()?.let { batch ->
+                                        chat.portraits(batch)
+                                        response.put("portraitAccepted", true)
+                                    }
+                                }
+                            }
                             pet?.quick?.onBusy = { busy ->
                                 pet?.event("work", if (busy) "thinking" else PetService.task ?: "idle")
                                 if (!isDestroyed && session === gecko && !foregroundActive) gecko.setActive(busy)
@@ -574,7 +582,7 @@ class MainActivity : Activity() {
                 }
                 val poll = if (lastPoll > 0) "${age} 秒前" else "暂无"
                 diagnostic.text = "桥接：$state · 上次成功轮询：$poll\n${pet?.playback.orEmpty()}" +
-                    (pet?.let { "\n本次桌宠常亮请求：已拦截 ${it.blockedScreenRequests} 次" } ?: "")
+                    (pet?.let { "\n头像：${it.quick.portraitStatus}\n本次桌宠常亮请求：已拦截 ${it.blockedScreenRequests} 次" } ?: "")
                 testButton.isEnabled = pet != null
                 diagnostic.postDelayed(this, 1000)
             }

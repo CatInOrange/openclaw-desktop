@@ -3,6 +3,7 @@
 (() => {
   let mediaUrl, pending = false, stopped = false, retryAt = 0;
   let status = {state: 'starting'};
+  let portraitOwner, delivered;
   async function sample() {
     if (pending || stopped) return;
     pending = true;
@@ -10,13 +11,19 @@
     try {
       const petExpression = globalThis.ocPetExpression;
       globalThis.ocPetExpression = null;
-      const portraits = globalThis.ocPortraits;
+      const batch = globalThis.ocPortraits;
+      const portraits = batch && batch !== delivered ? JSON.stringify(batch) : undefined;
       const wire = await browser.runtime.sendNativeMessage('appearance', {type: 'settings', status,
         portraits, quickReady:!!globalThis.ocReady, quickResult: globalThis.ocQuickResult, health: globalThis.ocHealth || '', polled: globalThis.ocPoll || 0,
         petSession: globalThis.ocPetSession || '', petExpression, petAction: globalThis.ocPetAction || 'unknown'});
-      if (globalThis.ocPortraits === portraits) globalThis.ocPortraits=undefined;
+
       stage = 'settings-decode';
       const settings = typeof wire === 'string' ? JSON.parse(wire) : wire;
+      if (portraitOwner !== settings?.portraitOwner) {
+        portraitOwner = settings?.portraitOwner;
+        delivered = undefined;
+      }
+      if (settings?.portraitAccepted && portraits) delivered = batch;
       globalThis.ocApplyPetSettings?.(settings);
       if (!settings?.allowed) { status = {state: 'origin-denied'}; return; }
       if (Date.now() < retryAt) return;
@@ -35,6 +42,11 @@
         error: video?.error ? 'media-' + video.error.code : '',
         ready: video?.readyState || 0, time: Math.floor(video?.currentTime || 0)};
     } catch (error) {
+      if (portraitOwner !== settings?.portraitOwner) {
+        portraitOwner = settings?.portraitOwner;
+        delivered = undefined;
+      }
+      if (settings?.portraitAccepted && portraits) delivered = batch;
       globalThis.ocApplyPetSettings?.({allowed:false});
       const name = ['Error', 'TypeError', 'SecurityError', 'NotAllowedError', 'NotSupportedError', 'ReferenceError'].includes(error?.name) ? error.name : 'Error';
       status = {state: 'error', error: stage + ':' + name};

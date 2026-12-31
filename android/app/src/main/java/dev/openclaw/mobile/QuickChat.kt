@@ -30,6 +30,9 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
     val busy get() = pending != null
     private var saved: Pair<Int,String>? = null
     private val portraits = mutableMapOf<Int, android.graphics.Bitmap>()
+    val portraitOwner = UUID.randomUUID().toString()
+    var portraitStatus = "等待图片"
+        private set
     private var updateFaces: (() -> Unit)? = null
     fun portraits(data: JSONObject?) {
         if (data == null) return
@@ -45,6 +48,8 @@ internal class QuickChat(private val c: Context, private val anchor: () -> View?
                 }
             }
         }
+        val supplied = ids.count { data.optString(it).startsWith("data:image/") }
+        portraitStatus = "收到 $supplied 张 · 已解码 ${portraits.size}/3"
         updateFaces?.invoke()
     }
     private var handed = false

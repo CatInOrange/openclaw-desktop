@@ -1,6 +1,7 @@
 'use strict';
 const get=id=>document.getElementById(id);
 function render({theme={},playing,busy,expanded,error,liked,canLike}){
+  document.body.classList.toggle("immersive",!!expanded);
   for(const key of ['foreground','hover']){
     if(theme[key])document.documentElement.style.setProperty(key==='foreground'?'--fg':'--hover',theme[key]);
   }

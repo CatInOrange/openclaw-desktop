@@ -51,6 +51,7 @@ else {
     sync();
   }
   window.updateRoom=(state,audio)=>{
+    if(state.expanded && !document.body.classList.contains('open'))wake();
     if(media!==audio){
       media=audio;request++;loaded=false;rows=[];active=-2;el('lines').replaceChildren();
       audio.ontimeupdate=audio.onloadedmetadata=sync;
@@ -68,10 +69,21 @@ else {
     }
   };
   el('seek').oninput=e=>{media.currentTime=Number(e.target.value);sync();};
-  el('back').onclick=()=>el('panel').click();
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!el('card').hidden)el('back').click();});
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!el('card').hidden)el('panel').click();});
   el('switchScene').onclick=()=>{
     const bamboo=document.body.classList.toggle('bamboo');
     el('switchScene').textContent=bamboo?'竹影午眠 ⇄':'午后琴房 ⇄';
   };
+}
+let idleTimer;
+function wake(){
+  clearTimeout(idleTimer);
+  document.body.classList.remove('idle');
+  idleTimer=setTimeout(()=>document.body.classList.add('idle'),3000);
+}
+if(typeof window!=='undefined'){
+  for(const event of ['pointermove','pointerdown','keydown'])document.addEventListener(event,wake);
+  document.addEventListener('dblclick',event=>{
+    if(event.target.closest('#scene,#glow,#disc'))void window.music.command('fullscreen');
+  });
 }

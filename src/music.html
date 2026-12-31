@@ -11,16 +11,16 @@
 </nav>
 <section id="card" hidden aria-label="心动音乐">
 <div id="scene"><img src="sunset.png" alt=""><img src="bamboo.png" alt=""></div>
-<div id="glow"></div>
+<div id="glow"></div><div id="dragZone"></div>
 <header>心 动 音 乐　 /　 NOW PLAYING</header>
 <div id="disc"><i></i></div>
 <div id="lines"></div>
-<div id="tools"><button id="switchScene">午后琴房 ⇄</button><button id="back">⌄　收起</button></div>
+<div id="tools"><button id="switchScene">午后琴房 ⇄</button></div>
 <footer><time id="elapsed">0:00</time><input id="seek" type="range" aria-label="播放进度" step=".1" min="0" value="0"><time id="total">0:00</time></footer>
-<h1 id="name">还没有播放歌曲</h1><p id="artist"></p>
+<h1 id="name">听点什么？</h1><p id="artist"></p>
 <p id="status" role="status" aria-live="polite"></p>
 <img id="qr" alt="使用网易云音乐 App 扫码登录" hidden>
-<div class="account"><button id="login">扫码登录</button><button id="logout" hidden>退出登录</button></div>
+<div class="account"><button id="login">扫码登录</button><details id="settings" hidden><summary aria-label="音乐设置">⚙</summary><button id="logout" hidden>退出登录</button></details></div>
 
 </section><audio id="audio" preload="auto"></audio>
 <script src="room.js"></script><script src="music.js"></script></body></html>

@@ -5,7 +5,7 @@ const {MusicController} = require('./music-controller.cjs');
 const {createMusicApi, createMusicVault} = require('./music-api.cjs');
 function musicBounds(width, expanded, platform, fullscreen, qr = false, height) {
   if(expanded && height){
-    const y=platform!=='win32'&&!fullscreen?80:48;
+    const y=platform!=='win32'&&!fullscreen?32:0;
     return {x:0,y,width,height:Math.max(1,height-y)};
   }
   const controls = platform === 'win32' && !fullscreen ? 144 : 0;
@@ -27,6 +27,7 @@ function createMusicPanel({app, win, WebContentsView, ipcMain, safeStorage, onMu
   }
   const strip=makeView(), bar=strip.webContents;
   const view=makeView(), wc=view.webContents;
+  win.contentView.addChildView(strip);
   function stripState(state){
     return {theme,expanded:state.expanded,playing:state.playing,busy:state.busy,
       error:!!state.message&&!state.playing,liked:!!state.track?.liked,canLike:!!state.track&&state.authenticated};
@@ -56,6 +57,7 @@ function createMusicPanel({app, win, WebContentsView, ipcMain, safeStorage, onMu
     }
     if(event.sender!==wc || event.senderFrame!==wc.mainFrame || event.senderFrame.url!==url) throw new Error('Untrusted sender');
     if(action === 'initial') return {...controller.state,theme};
+    if(action==='fullscreen' && current.expanded){win.setFullScreen(!win.isFullScreen());return;}
     if(action==='lyrics'){
       const id=current.track?.id;
       if(!id || token!==current.token || !current.expanded) return '';

@@ -37,3 +37,20 @@ footer{bottom:3%;left:5%;width:90%;display:flex;align-items:center;gap:15px;font
 #seek{flex:1;accent-color:ivory;height:4px;cursor:pointer}
 @media(prefers-reduced-motion:reduce){#disc,#glow{animation:none}#lines button,#scene img{transition:none}}
 #strip #panel[aria-expanded=true]{background:var(--hover,#ffffff20);box-shadow:inset 0 -2px currentColor}
+#dragZone{top:0;left:0;right:296px;height:48px;app-region:drag;-webkit-app-region:drag;z-index:5}
+#glow{background:linear-gradient(#080c18b0,transparent 110px),radial-gradient(ellipse at 4% 12%,#ffda922e,transparent 46%);animation:none}
+#scene:before{content:"";position:absolute;inset:0;z-index:1;background:radial-gradient(ellipse at 5% 15%,#ffcc792e,transparent 45%);animation:light 6s infinite alternate;pointer-events:none}
+#glow,#dragZone~*{z-index:2}
+header{top:56px}#name{top:78px}#artist{top:calc(80px + 6vh)}
+#tools{bottom:9%;top:auto;right:calc(5% + 60px)}
+.account{right:5%}
+.account:has(#login:not([hidden])){bottom:16%}
+#settings summary{cursor:pointer;list-style:none;font-size:22px;padding:3px 9px}
+#logout{position:absolute;bottom:110%;right:0;white-space:nowrap}
+.immersive #strip{color:white;opacity:.7;transition:opacity .25s}
+.immersive #strip:hover,.immersive #strip:focus-within{opacity:1}
+.open #strip,footer,#tools,.account{transition:opacity .35s}
+.idle.running :is(#strip,footer,#tools,.account):not(:hover,:focus-within,:has(details[open])){opacity:0}
+#card:has(#qr:not([hidden])) .account{opacity:1}
+@media(prefers-reduced-motion:reduce){#scene:before{animation:none}}
+.open #strip{z-index:4}#card #qr{z-index:4}

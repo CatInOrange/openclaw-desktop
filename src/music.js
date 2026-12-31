@@ -22,15 +22,16 @@ function apply(next) {
   $('logout').disabled=state.busy;
   $('strip').dataset.busy=String(Boolean(state.busy));
   $('strip').dataset.error=String(Boolean(state.message&&!state.playing));
-  $('name').textContent=state.track?.name||'还没有播放歌曲';
+  $('name').textContent=state.track?.name||'听点什么？';
   $('name').title=state.track?.name||'';
   $('artist').textContent=state.track?.artist||'';
-  $('status').textContent=state.message||(state.busy?'正在准备…':state.playing?'正在播放':state.track?'已暂停':'点击播放开启心动模式');
+  $('status').textContent=state.message||(state.busy?'正在准备…':state.playing?'':state.track?'已暂停':'点击播放开启心动模式');
   $('qr').hidden=!state.qr;
   if(state.qr) $('qr').src=state.qr;else $('qr').removeAttribute('src');
   $('login').hidden=state.authenticated;
   $('login').textContent=state.qr?'刷新二维码':'扫码登录';
   $('logout').hidden=!state.authenticated;
+  if($('settings')) $('settings').hidden=!state.authenticated;
   if(state.token!==token || (state.track?.url||'')!==source) {
     const previous=audio;previous.pause();previous.removeAttribute('src');previous.load();
     audio=document.createElement('audio');audio.id='audio';audio.preload='auto';previous.replaceWith(audio);
@@ -52,7 +53,7 @@ function bindMedia(element,mediaToken) {
   const current=()=>element===audio && mediaToken===token;
   element.addEventListener('ended',()=>{if(current()&&state.playing)void command('ended',mediaToken);});
   element.addEventListener('error',()=>{if(current()&&source&&state.playing)void command('failed',mediaToken);});
-  element.addEventListener('playing',()=>{if(current()&&state.playing){void command('playing',mediaToken);$('status').textContent='正在播放';}});
+  element.addEventListener('playing',()=>{if(current()&&state.playing){void command('playing',mediaToken);$('status').textContent='';}});
 }
 bindMedia(audio,token);
 let receivedState=false;

@@ -21,6 +21,18 @@ html[data-oc-video="on"] .shell:not(.shell--settings) .sidebar{
   --sidebar-bg:var(--oc-video-glass-bg);
 }
 
+/* Control UI now paints both the nav host and its nested rail.
+   Frost the host once, not each column. Keep mobile sheets native. */
+html[data-oc-caption][data-oc-video="on"] .shell:not(.shell--settings) .shell-nav{
+  background:var(--oc-video-glass-bg)!important;
+  backdrop-filter:blur(12px) saturate(1.12)!important;
+}
+html[data-oc-caption][data-oc-video="on"] .shell:not(.shell--settings) .shell-nav :is(.sidebar,.sidebar-rail,.sidebar-shell,.sidebar-panel,.sidebar-column){
+  background:transparent!important;
+  -webkit-backdrop-filter:none!important;
+  backdrop-filter:none!important;
+}
+
 /* Fresh native view reveal; respect reduced motion. */
 html[data-oc-enter] body{animation:oc-desktop-enter 520ms ease-out both}
 @keyframes oc-desktop-enter{from{opacity:0}to{opacity:1}}

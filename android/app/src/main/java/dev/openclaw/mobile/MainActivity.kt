@@ -233,6 +233,7 @@ class MainActivity : Activity() {
     }
 
     private fun showStatus(title: String, message: String, retry: Boolean = true) {
+        resetMic()
         mainFrameFailed = true
         statusTitle.text = title
         statusText.text = message
@@ -243,7 +244,62 @@ class MainActivity : Activity() {
         progress.visibility = View.GONE
     }
 
+    private val microphoneCode = 74
+    private var pendingMic: GeckoSession.PermissionDelegate.Callback? = null
+    private var micResult: Boolean? = null
+    private var micOrigin: String? = null
+    private var micDialog: AlertDialog? = null
+    private var micPromptInFlight = false
+
+    private fun micPage(source: GeckoSession, uri: String?) =
+        source === session && foregroundActive && !mainFrameFailed && !isFinishing && !isDestroyed &&
+            browser?.isShown == true && MicrophonePolicy.trusted(gateway, lastInternalUrl, uri)
+
+    private fun micGranted() = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    private fun resetMic() {
+        micOrigin = null
+        micDialog?.cancel()
+        micDialog = null
+        val pending = pendingMic
+        pendingMic = null
+        micResult = null
+        pending?.reject()
+    }
+
+    private fun completeMic() {
+        val accepted = micResult ?: return
+        val pending = pendingMic ?: return
+        if (!foregroundActive) return // Android may deliver the result before onResume.
+        pendingMic = null
+        micResult = null
+        val current = session
+        if (accepted && micGranted() && current != null && micPage(current, lastInternalUrl)) {
+            pending.grant()
+        } else {
+            pending.reject()
+            toast("未开启麦克风。可在系统设置 → 应用 → OpenClaw → 权限中允许录音。")
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != microphoneCode) return
+        micPromptInFlight = false
+        if (pendingMic == null) return
+        micResult = MicrophonePolicy.onlyRecord(permissions) &&
+            grantResults.singleOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED
+        completeMic()
+    }
+
+    override fun onStop() {
+        resetMic()
+        super.onStop()
+    }
+
     private fun beginPage(url: String?) {
+        resetMic()
         PetService.currentPet()?.quick?.reset()
         val address = gateway ?: return
         if (url == null || url == "about:blank" || url.startsWith("chrome-error:")) return
@@ -320,6 +376,60 @@ class MainActivity : Activity() {
             }
         }
         gecko.permissionDelegate = object : GeckoSession.PermissionDelegate {
+            override fun onAndroidPermissionsRequest(
+                session: GeckoSession, permissions: Array<out String>?, callback: GeckoSession.PermissionDelegate.Callback
+            ) {
+                if (!MicrophonePolicy.onlyRecord(permissions) || !micPage(session, lastInternalUrl) ||
+                    pendingMic != null || micPromptInFlight) {
+                    callback.reject()
+                    return
+                }
+                if (micGranted()) {
+                    callback.grant()
+                    return
+                }
+                pendingMic = callback
+                micPromptInFlight = true
+                try {
+                    requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), microphoneCode)
+                } catch (_: RuntimeException) {
+                    micPromptInFlight = false
+                    resetMic()
+                }
+            }
+
+            override fun onMediaPermissionRequest(
+                session: GeckoSession, uri: String,
+                video: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
+                audio: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
+                callback: GeckoSession.PermissionDelegate.MediaCallback
+            ) {
+                val mic = audio?.firstOrNull { it.source == GeckoSession.PermissionDelegate.MediaSource.SOURCE_MICROPHONE }
+                val origin = gateway?.origin
+                if (video != null || mic == null || origin == null || !micPage(session, uri) ||
+                    !micGranted() || micDialog != null) {
+                    callback.reject()
+                    return
+                }
+                if (micOrigin == origin) {
+                    callback.grant(null, mic)
+                    return
+                }
+                micDialog = AlertDialog.Builder(this@MainActivity)
+                    .setTitle("允许此站点使用麦克风？")
+                    .setMessage("仅允许 $origin 在当前聊天页面录音。切换页面或退到后台后，下次请求会重新确认。")
+                    .setPositiveButton("允许") { _, _ ->
+                        micDialog = null
+                        if (micPage(session, uri) && micGranted()) {
+                            micOrigin = origin
+                            callback.grant(null, mic)
+                        } else callback.reject()
+                    }
+                    .setNegativeButton("拒绝") { _, _ -> micDialog = null; callback.reject() }
+                    .setOnCancelListener { micDialog = null; callback.reject() }
+                    .show()
+            }
+
             override fun onContentPermissionRequest(session: GeckoSession, perm: GeckoSession.PermissionDelegate.ContentPermission): GeckoResult<Int> {
                 // Blanket DENY also blocks the bundled, muted wallpaper video.
                 val current = gateway
@@ -697,11 +807,12 @@ class MainActivity : Activity() {
         val requested = pendingMode
         pendingMode = 0
         if (requested > 0 && android.provider.Settings.canDrawOverlays(this)) selectPet(requested) else syncPet()
-        musicPanel?.resume(); foregroundActive = true; bootVideo?.setForeground(true); session?.setActive(bootVideo == null) }
+        musicPanel?.resume(); foregroundActive = true; completeMic(); bootVideo?.setForeground(true); session?.setActive(bootVideo == null) }
     @Deprecated("Platform back navigation retains browser history")
     override fun onBackPressed() { navigateBack() }
     private fun navigateBack() { if (bootVideo != null) return; if (canGoBack) session?.goBack() else finish() }
     override fun onDestroy() {
+        resetMic()
         PetService.work("unknown")
         foregroundActive = false
         musicPanel?.destroy()

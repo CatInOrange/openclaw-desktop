@@ -5,7 +5,7 @@ from pathlib import Path
 parser=argparse.ArgumentParser()
 parser.add_argument('apk',type=Path)
 parser.add_argument('--build-tools',type=Path,required=True)
-parser.add_argument('--expected-version',default='0.5.5')
+parser.add_argument('--expected-version',default='0.5.6')
 args=parser.parse_args()
 root=Path(__file__).resolve().parent.parent
 apk=args.apk.resolve()
@@ -22,7 +22,8 @@ assert f"versionName='{args.expected_version}'" in badging,'Unexpected Android v
 assert "sdkVersion:'28'" in badging,'Unexpected minimum Android API'
 assert 'launchable-activity:' in badging,'No launcher activity'
 assert 'application-debuggable' not in badging,'Distributable must not be debuggable'
-for forbidden in ['android.permission.RECORD_AUDIO','android.permission.CAMERA','android.permission.MANAGE_EXTERNAL_STORAGE','android.permission.READ_EXTERNAL_STORAGE','android.permission.WRITE_EXTERNAL_STORAGE','android.permission.BIND_ACCESSIBILITY_SERVICE']:
+assert "uses-permission: name='android.permission.RECORD_AUDIO'" in badging,'Chat voice input requires microphone permission'
+for forbidden in ['android.permission.FOREGROUND_SERVICE_MICROPHONE','android.permission.CAPTURE_AUDIO_OUTPUT','android.permission.CAMERA','android.permission.MANAGE_EXTERNAL_STORAGE','android.permission.READ_EXTERNAL_STORAGE','android.permission.WRITE_EXTERNAL_STORAGE','android.permission.BIND_ACCESSIBILITY_SERVICE']:
     assert forbidden not in badging,'Unneeded permission: '+forbidden
 xml=run('aapt','dump','xmltree',str(apk),'AndroidManifest.xml')
 assert re.search(r'android:allowBackup[^\n]*=\(type 0x12\)0x0\b',xml),'Backup must not export WebView credentials'

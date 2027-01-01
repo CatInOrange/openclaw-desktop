@@ -74,6 +74,7 @@ function render(s){
  if(s.paused){if(paused)return;paused=true;dismissExpression();video.pause();return;}
  if(paused){paused=false;video.play().catch(()=>{});}
 
+ if(s.quiet)document.querySelector('#song').hidden=true;
  const previous=lastState;
  if(flight!==null&&(s.enabled===false||s.roaming===false||s.settingsOpen||s.expanded))cancelFlight();
  if(lastState&&s.heartSerial>lastState.heartSerial&&s.enabled!==false&&!s.expanded)showSpark('♥');
@@ -99,7 +100,7 @@ function render(s){
  for(const row of (s.sessions||[]).filter(row=>row.active||row.waiting||row.error).slice(0,60)){const b=document.createElement('button');b.className='row';b.textContent=(row.waiting?'待批准':row.error&&!row.active?'运行异常':statuses[row.action]||'状态未知')+' · '+(row.agentId||'Agent')+' · '+(row.title||row.sessionKey||row.key||'会话');b.onclick=()=>window.pet.command('open',row.sessionKey||row.key);list.append(b);}
 }
 const pet=document.querySelector('#pet');
-let songTimer,pats=0,hoverTimer,hoverAt=-Infinity,previousPointer;
+let nearLedge=false,songTimer,pats=0,hoverTimer,hoverAt=-Infinity,previousPointer;
 let strokes=null, lastPat=-Infinity, taps=[], flight=null;
 const bubble=document.querySelector('#bubble');
 let expiry,expressionClip;
@@ -129,7 +130,16 @@ window.pet.onExpression?.(x=>{
  expiry=setTimeout(dismissExpression,Math.min(9000,Math.max(2000,Number(x.duration)||5000)));
 });
 window.pet.onMotion?.((name,v)=>{
+ if(name==='ledge'){
+  if(!drag?.moved)return;
+  nearLedge=v!==false;
+  pet.classList.toggle('near-ledge',nearLedge);
+  if(nearLedge)pet.style.setProperty('--ledge',v+'px');
+  return;
+ }
  if(name==='reset'){if(action===id(60))restore();return;}
+ if(name==='break'){if(action===id(60))restore();showSpark('Ⅱ');return;}
+ if(name==='resume'){showSpark('▶');return;}
  if(paused||opened||drag||expressionClip)return;
  if(name==='song'&&confirmedIdle){
   const label=document.querySelector('#song');
@@ -175,25 +185,29 @@ function toss(d,t){
  const first=d.samples[0],dt=Math.max(16,t-first.t);
  const vx=(d.x-first.x)/dt,vy=(d.y-first.y)/dt;
  if(opened||lastState?.settingsOpen||lastState?.enabled===false||lastState?.roaming===false||t-d.t>65||Math.hypot(vx,vy)<1.1){restore();window.pet.command("dock");return;}
+ window.pet.command('cancel-dock');
  window.pet.command("interaction","toss");const distance=Math.max(-540,Math.min(540,vx*250));
  // Work in display-relative DIPs, including monitors with negative origins.
  const area=window.screen;
  const left=area?area.availLeft-window.screenX:-Infinity;
  const right=area?left+area.availWidth-window.outerWidth:Infinity;
  const up=area?Math.max(0,window.screenY-area.availTop):Infinity;
+ const floor=Number.isFinite(area?.availHeight)&&window.outerHeight?
+  Math.max(0,area.availTop+area.availHeight-window.screenY-Math.round(window.outerHeight*330/360)):0;
  const height=Math.min(up,250,65+Math.max(0,-vy)*85);
  const wall=distance<0?Math.min(0,left):Math.max(0,right);
  let x=0,y=0,start;
  function step(now){
   start??=now;
-  const p=Math.min(1,(now-start)/540);
+  const p=Math.min(1,(now-start)/(540+Math.sqrt(floor)*13));
   pet.style.setProperty("--lift",String(Math.sin(p*Math.PI)));
   const travel=distance*p*(2-p);
   const bounced=Math.abs(travel)>Math.abs(wall);
   const nx=Math.round(Math.max(left,Math.min(right,bounced?wall-(travel-wall)*.42:travel)));
-  // Land at release height; a small second hop dissipates the impact.
+  // Accelerate down to the work area floor, then dissipate the rebound.
   const phase=p<.75?p/.75:(p-.75)/.25;
-  const ny=Math.round(-4*height*phase*(1-phase)*(p<.75?1:.115));
+  const ny=Math.round(p<.75?floor*phase*phase-4*height*phase*(1-phase)
+    :floor-4*phase*(1-phase)*Math.min(48,height*.115+floor*.06));
   if(nx!==x||ny!==y)window.pet.command('move',{x:nx-x,y:ny-y});
   x=nx;y=ny;
   if(p<1)flight=requestAnimationFrame(step);
@@ -206,7 +220,7 @@ pet.onpointerdown=e=>{
  cancelFlight();strokes=null;
  if(walk||walkPending)restore();
  const sample={x:e.screenX,y:e.screenY,t:e.timeStamp};
- drag={...sample,samples:[sample],moved:false};
+ nearLedge=false;drag={...sample,samples:[sample],moved:false};
  e.currentTarget.setPointerCapture(e.pointerId);
 };
 pet.onpointermove=e=>{
@@ -217,16 +231,17 @@ pet.onpointermove=e=>{
   taps=[];drag.moved=true;react(id(106),'!');
   pet.classList.add('lifted');
  }
- window.pet.command('move',{x:x-drag.x,y:y-drag.y});
+ window.pet.command('move',{x:x-drag.x,y:y-drag.y,held:true});
+ window.pet.command('probe');
  Object.assign(drag,{x,y,t});
  drag.samples.push({x,y,t});
  while(drag.samples.length>1&&t-drag.samples[0].t>100)drag.samples.shift();
 };
 pet.onpointerup=e=>{
  if(!drag)return;
- const d=drag;drag=null;pet.classList.remove('lifted');
+ const d=drag;drag=null;pet.classList.remove('lifted','near-ledge');
  if(pet.hasPointerCapture(e.pointerId))pet.releasePointerCapture(e.pointerId);
- if(d.moved){toss(d,e.timeStamp);return;}
+ if(d.moved){if(nearLedge){restore();window.pet.command('dock');}else toss(d,e.timeStamp);return;}
  window.pet.command("interaction","poke");taps=taps.filter(t=>e.timeStamp-t<1500);taps.push(e.timeStamp);
  if(taps.length===2)react('click-tickle','?');
  else if(taps.length>=7)react(id(89),'!!');
@@ -236,21 +251,21 @@ pet.onpointerup=e=>{
 };
 pet.onpointercancel=pet.onlostpointercapture=()=>{
  if(!drag)return;
- const held=drag.moved;drag=null;pet.classList.remove('lifted');if(held)restore();
+ const held=drag.moved;drag=null;pet.classList.remove('lifted','near-ledge');if(held){window.pet.command('cancel-dock');restore();}
 };
 // Sample the actual video alpha: empty pixels pass clicks to windows underneath.
 document.addEventListener('pointermove',e=>{
  let hit=(!bubble.hidden&&bubble.contains(e.target))||opened||!!drag;
  if(!hit&&video.readyState>=2){try{const r=video.getBoundingClientRect(),w=Math.ceil(r.width),h=Math.ceil(r.height);if(canvas.width!==w)canvas.width=w;if(canvas.height!==h)canvas.height=h;ctx.clearRect(0,0,w,h);const scale=Math.min(w/video.videoWidth,h/video.videoHeight),vw=video.videoWidth*scale,vh=video.videoHeight*scale;ctx.drawImage(video,(w-vw)/2,(h-vh)/2,vw,vh);const x=Math.floor(e.clientX-r.left),y=Math.floor(e.clientY-r.top);hit=x>=0&&x<w&&y>=0&&y<h&&ctx.getImageData(video.style.scale==='-1 1'?w-1-x:x,y,1,1).data[3]>24;}catch{hit=true;}}
  clearTimeout(hoverTimer);
- const canSense=()=>confirmedIdle&&!opened&&!drag&&!interacting&&!expressionClip&&!paused&&!walk&&lastState?.sense!==false&&lastState?.enabled!==false;
+ const canSense=()=>confirmedIdle&&!opened&&!drag&&!interacting&&!expressionClip&&!paused&&!walk&&lastState?.enabled!==false;
  if(hit&&!drag){
   stroke(e);
   if(canSense()&&e.timeStamp-hoverAt>18000&&!e.buttons){
    const prior=previousPointer;
-   if(prior&&e.timeStamp-prior.t<65&&Math.hypot(e.screenX-prior.x,e.screenY-prior.y)>85){
+   if(lastState?.startle!==false&&prior&&e.timeStamp-prior.t<65&&Math.hypot(e.screenX-prior.x,e.screenY-prior.y)>85){
     hoverAt=e.timeStamp;react(id(104),'!');
-   }else hoverTimer=setTimeout(()=>{if(canSense()){hoverAt=performance.now();react('click-shy','♡');}},1800);
+   }else if(lastState?.hover!==false)hoverTimer=setTimeout(()=>{if(canSense()&&lastState?.hover!==false){hoverAt=performance.now();react('click-shy','♡');}},1800);
   }
  }else strokes=null;
  previousPointer={x:e.screenX,y:e.screenY,t:e.timeStamp};

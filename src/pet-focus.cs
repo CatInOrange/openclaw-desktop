@@ -32,13 +32,13 @@ class PetFocus {
    }
    string[] p=line.Split(' ');
    if(p.Length==6){
-    int x=int.Parse(p[2]),y=int.Parse(p[3]),tol=int.Parse(p[4]);uint self=uint.Parse(p[5]);
+    int x=int.Parse(p[2]),y=int.Parse(p[3]),tol=int.Parse(p[4]);IntPtr self=new IntPtr(long.Parse(p[5]));
     target=IntPtr.Zero;
     EnumWindows(delegate(IntPtr h,IntPtr unused){
      Rect a;uint pid;GetWindowThreadProcessId(h,out pid);
-     if(pid==self||!Bounds(h,out a)||x<a.l||x>=a.r)return true;
+     if(h==self||!Bounds(h,out a)||x<a.l||x>=a.r)return true;
      if(Math.Abs((long)a.t-y)<=tol){target=h;owner=pid;return false;}
-     return y+tol<a.t||y-tol>a.b;
+     return y<a.t||y>a.b;
     },IntPtr.Zero);
    }
    Rect b;uint current;GetWindowThreadProcessId(target,out current);

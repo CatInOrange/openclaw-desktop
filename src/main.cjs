@@ -309,12 +309,12 @@ else {
         {role: 'togglefullscreen'},
       ]},
     ]));
-    petWindow = createPetWindow({powerMonitor:require("electron").powerMonitor,BrowserWindow, ipcMain, Menu, screen, config, save, openSession: key => {
+    petWindow = createPetWindow({openMusic:()=>{showWindow();musicPanel?.open();},onRhythm:v=>musicPanel?.rhythm(v),powerMonitor:require("electron").powerMonitor,BrowserWindow, ipcMain, Menu, screen, config, save, openSession: key => {
       if (!config.gateway || !view || view.webContents.isDestroyed()) return;
       const target = new URL(config.gateway); target.searchParams.set('session', key);
       view.webContents.loadURL(target.href).catch(() => {}); showWindow();
     }});
-    musicPanel = createMusicPanel({app,win,WebContentsView,ipcMain,safeStorage,onMusic:(playing,heart)=>petWindow?.music(playing,heart)});
+    musicPanel = createMusicPanel({app,win,WebContentsView,ipcMain,safeStorage,onBeat:v=>petWindow?.beat(v),onMusic:(playing,heart,song)=>petWindow?.music(playing,heart,song)});
     buildTray();
     for (const event of ['maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen']) {
       win.on(event, () => {

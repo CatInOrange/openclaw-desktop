@@ -12,7 +12,7 @@ function musicBounds(width, expanded, platform, fullscreen, qr = false, height) 
   const panelWidth = expanded ? 320 : 152;
   return {x:Math.max(0,width-controls-panelWidth),y:platform !== 'win32' && !fullscreen ? 32 : 0,width:panelWidth,height:expanded?(qr?520:280):48};
 }
-function createMusicPanel({app, win, WebContentsView, ipcMain, safeStorage, onMusic, platform = process.platform}) {
+function createMusicPanel({app, win, WebContentsView, ipcMain, safeStorage, onMusic, onBeat, platform = process.platform}) {
   const url = pathToFileURL(path.join(__dirname,'music.html')).href;
   const stripUrl=pathToFileURL(path.join(__dirname,'music-strip.html')).href;
   function makeView(){
@@ -32,17 +32,22 @@ function createMusicPanel({app, win, WebContentsView, ipcMain, safeStorage, onMu
     return {theme,expanded:state.expanded,playing:state.playing,busy:state.busy,
       error:!!state.message&&!state.playing,liked:!!state.track?.liked,canLike:!!state.track&&state.authenticated};
   }
+  let rhythm=false;
   let backend, stopped=false, visible=false, theme={}, current={};
   const api = {call:(...args)=>(backend ||= createMusicApi(path.join(app.getPath('userData'),'music-runtime'))).call(...args),stop:()=>backend?.stop()};
   const controller = new MusicController({api,vault:createMusicVault(app.getPath('userData'),safeStorage),onChange:state=>{
     const heart=state.track?.liked===true && current.track?.liked===false && current.track.id===state.track.id;
-    if(heart || current.playing!==state.playing) onMusic?.(!!state.playing,heart);
+    const song=state.playing&&state.track?.id!==current.track?.id?state.track?.name:null;
+    if(heart || current.playing!==state.playing || song){
+      if(song)onMusic?.(true,heart,song);
+      else onMusic?.(!!state.playing,heart);
+    }
     current=state; layout();
     renderState(state);
   }});
   function renderState(state){
     if(!stopped&&!wc.isDestroyed()&&!win.isDestroyed())
-      wc.send('music:state',{...state,theme,backgrounded:!visible||win.isMinimized()||!win.isVisible()});
+      wc.send('music:state',{...state,theme,rhythm,backgrounded:!visible||win.isMinimized()||!win.isVisible()});
   }
   const lifecycle=['minimize','restore','hide','show'];
   const refreshWindow=()=>renderState(controller.state);
@@ -63,7 +68,11 @@ function createMusicPanel({app, win, WebContentsView, ipcMain, safeStorage, onMu
       return controller.command(action);
     }
     if(event.sender!==wc || event.senderFrame!==wc.mainFrame || event.senderFrame.url!==url) throw new Error('Untrusted sender');
-    if(action === 'initial') return {...controller.state,theme};
+    if(action==='beat'){
+      if(current.playing&&rhythm&&Number.isFinite(token)&&token>0&&token<=1)onBeat?.(token);
+      return;
+    }
+    if(action === 'initial') return {...controller.state,theme,rhythm};
     if(action==='fullscreen' && current.expanded){win.setFullScreen(!win.isFullScreen());return;}
     if(action==='lyrics'){
       const id=current.track?.id;
@@ -80,6 +89,8 @@ function createMusicPanel({app, win, WebContentsView, ipcMain, safeStorage, onMu
   loadStrip();
   void wc.loadURL(url).catch(()=>{});
   return {
+    open(){if(!controller.state.expanded)void controller.command('panel');},
+    rhythm(value){if(value!==rhythm){rhythm=value;renderState(controller.state);}},
     update(next) {visible = next.visible;theme=next.theme;layout(); renderState(controller.state);},
     raise() {if(!stopped){win.contentView.addChildView(view);win.contentView.addChildView(strip);}},
     stop() {stopped=true;for(const event of lifecycle)win.off(event,refreshWindow);controller.stop();if(!bar.isDestroyed())bar.close();if(!wc.isDestroyed()) wc.close();},

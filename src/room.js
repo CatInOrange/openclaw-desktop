@@ -73,7 +73,7 @@ else {
   }
   window.updateRoom=(state,audio)=>{
     const visible=state.expanded&&!state.backgrounded;
-    window.updateSpectrum?.(audio,visible && state.playing);
+    window.updateSpectrum?.(audio,visible && state.playing,state.rhythm && state.playing);
     if(state.expanded && !document.body.classList.contains('open'))wake();
     if(media!==audio){
       media=audio;request++;loaded=false;rows=[];active=-2;el('lines').replaceChildren();

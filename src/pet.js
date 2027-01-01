@@ -99,6 +99,7 @@ function render(s){
  for(const row of (s.sessions||[]).filter(row=>row.active||row.waiting||row.error).slice(0,60)){const b=document.createElement('button');b.className='row';b.textContent=(row.waiting?'待批准':row.error&&!row.active?'运行异常':statuses[row.action]||'状态未知')+' · '+(row.agentId||'Agent')+' · '+(row.title||row.sessionKey||row.key||'会话');b.onclick=()=>window.pet.command('open',row.sessionKey||row.key);list.append(b);}
 }
 const pet=document.querySelector('#pet');
+let songTimer,pats=0,hoverTimer,hoverAt=-Infinity,previousPointer;
 let strokes=null, lastPat=-Infinity, taps=[], flight=null;
 const bubble=document.querySelector('#bubble');
 let expiry,expressionClip;
@@ -127,6 +128,25 @@ window.pet.onExpression?.(x=>{
  }
  expiry=setTimeout(dismissExpression,Math.min(9000,Math.max(2000,Number(x.duration)||5000)));
 });
+window.pet.onMotion?.((name,v)=>{
+ if(name==='reset'){if(action===id(60))restore();return;}
+ if(paused||opened||drag||expressionClip)return;
+ if(name==='song'&&confirmedIdle){
+  const label=document.querySelector('#song');
+  label.textContent='♫ '+v;label.hidden=false;
+  clearTimeout(songTimer);songTimer=setTimeout(()=>{label.hidden=true;},3200);
+ }else if(name==='beat'){
+  if(confirmedIdle&&!interacting&&!walk&&!lastState.away){
+   pet.animate([{translate:'0 0'},{translate:'0 -'+(1+v*2)+'%',offset:.32},{translate:'0 0'}],{duration:240,easing:'ease-out'});
+  }
+ }else if(name==='chase')react(id(60),'!');
+ else if(name==='catch')react('click-happy','♥');
+ else if(name==='miss')react(id(55),'…');
+ else if(name==='land'||name==='perch'){
+  video.classList.remove('squash');void video.offsetWidth;video.classList.add('squash');
+  if(name==='land')showSpark('!');
+ }
+});
 window.pet.onState(render);
 function react(clip,symbol){
  stopWalk();interacting=true;playError='';play(clip);
@@ -146,15 +166,15 @@ function stroke(e){
  const dir=Math.sign(x-strokes.x);
  if(dir!==strokes.dir)strokes.count++;
  strokes.dir=dir;strokes.x=x;
- if(strokes.count>=3){window.pet.command("interaction","pat");lastPat=t;strokes=null;taps=[];react('click-happy','♥');}
+ if(strokes.count>=3){window.pet.command("interaction","pat");pats=t-lastPat<8500?pats+1:1;lastPat=t;strokes=null;taps=[];react(pats>=3?'click-shy':'click-happy','♥');}
 }
 function cancelFlight(){
- if(flight!==null){cancelAnimationFrame(flight);flight=null;restore();}
+ if(flight!==null){pet.style.setProperty("--lift","0");cancelAnimationFrame(flight);flight=null;restore();}
 }
 function toss(d,t){
  const first=d.samples[0],dt=Math.max(16,t-first.t);
  const vx=(d.x-first.x)/dt,vy=(d.y-first.y)/dt;
- if(opened||lastState?.settingsOpen||lastState?.enabled===false||lastState?.roaming===false||t-d.t>65||Math.hypot(vx,vy)<1.1){restore();return;}
+ if(opened||lastState?.settingsOpen||lastState?.enabled===false||lastState?.roaming===false||t-d.t>65||Math.hypot(vx,vy)<1.1){restore();window.pet.command("dock");return;}
  window.pet.command("interaction","toss");const distance=Math.max(-540,Math.min(540,vx*250));
  // Work in display-relative DIPs, including monitors with negative origins.
  const area=window.screen;
@@ -167,6 +187,7 @@ function toss(d,t){
  function step(now){
   start??=now;
   const p=Math.min(1,(now-start)/540);
+  pet.style.setProperty("--lift",String(Math.sin(p*Math.PI)));
   const travel=distance*p*(2-p);
   const bounced=Math.abs(travel)>Math.abs(wall);
   const nx=Math.round(Math.max(left,Math.min(right,bounced?wall-(travel-wall)*.42:travel)));
@@ -221,9 +242,20 @@ pet.onpointercancel=pet.onlostpointercapture=()=>{
 document.addEventListener('pointermove',e=>{
  let hit=(!bubble.hidden&&bubble.contains(e.target))||opened||!!drag;
  if(!hit&&video.readyState>=2){try{const r=video.getBoundingClientRect(),w=Math.ceil(r.width),h=Math.ceil(r.height);if(canvas.width!==w)canvas.width=w;if(canvas.height!==h)canvas.height=h;ctx.clearRect(0,0,w,h);const scale=Math.min(w/video.videoWidth,h/video.videoHeight),vw=video.videoWidth*scale,vh=video.videoHeight*scale;ctx.drawImage(video,(w-vw)/2,(h-vh)/2,vw,vh);const x=Math.floor(e.clientX-r.left),y=Math.floor(e.clientY-r.top);hit=x>=0&&x<w&&y>=0&&y<h&&ctx.getImageData(video.style.scale==='-1 1'?w-1-x:x,y,1,1).data[3]>24;}catch{hit=true;}}
- if(hit&&!drag)stroke(e);else strokes=null;
+ clearTimeout(hoverTimer);
+ const canSense=()=>confirmedIdle&&!opened&&!drag&&!interacting&&!expressionClip&&!paused&&!walk&&lastState?.sense!==false&&lastState?.enabled!==false;
+ if(hit&&!drag){
+  stroke(e);
+  if(canSense()&&e.timeStamp-hoverAt>18000&&!e.buttons){
+   const prior=previousPointer;
+   if(prior&&e.timeStamp-prior.t<65&&Math.hypot(e.screenX-prior.x,e.screenY-prior.y)>85){
+    hoverAt=e.timeStamp;react(id(104),'!');
+   }else hoverTimer=setTimeout(()=>{if(canSense()){hoverAt=performance.now();react('click-shy','♡');}},1800);
+  }
+ }else strokes=null;
+ previousPointer={x:e.screenX,y:e.screenY,t:e.timeStamp};
  window.pet.command('hit',hit);
 });
-document.addEventListener('pointerleave',()=>{if(!drag&&!opened)window.pet.command('hit',false);});
+document.addEventListener('pointerleave',()=>{clearTimeout(hoverTimer);if(!drag&&!opened)window.pet.command('hit',false);});
 
 })();

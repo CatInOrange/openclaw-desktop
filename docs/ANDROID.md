@@ -137,3 +137,9 @@ MAIN world 只收集归一化工作事实；隔离脚本经本机原生设置的
 ### 0.2.3 canvas/keyboard compatibility
 
 Current Control UI mobile-host transcript containers now have an opaque background; the shared wallpaper style reveals only these canvases, not sheets, menus, composer or settings. The keyboard now shrinks the pet to 76×48 instead of replacing it with a dot; explicit manual collapse still works. Native dialogs / browser top-layer menus may cover the pet while open, intentionally: it must not block their controls. The pet reappears on the underlying page after dismissal. Cloud non-GUI checks do not constitute phone visual acceptance.
+
+### 0.5.7 弱网与页面保留
+
+网页没有上一页时，返回键把任务移到后台，不结束浏览器。进程存活时优先沿用当前页面；配置变更重建时尝试恢复内存中的同地址 Gecko 会话状态。进程被系统回收后仍可能需要联网重新加载。沿用按站点隔离的 Gecko 缓存，不另存聊天正文，不保证离线启动。
+
+入口地址发生超时、断网等临时故障时，仅在前台按 2/5/12 秒退避重试；不重发消息，不对证书错误重试。诊断区显示本次 Activity 的页面启动次数、是否调用状态恢复和入口重试次数。

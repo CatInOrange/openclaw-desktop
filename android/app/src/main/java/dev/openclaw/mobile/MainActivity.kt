@@ -117,6 +117,25 @@ class MainActivity : Activity() {
     @Volatile private var gateway: GatewayPolicy.Address? = null
     private var lastInternalUrl: String? = null
     private var mainFrameFailed = false
+    private val recovery = PageRecovery()
+    private val retryHandler = Handler(Looper.getMainLooper())
+    private var pageStarts = 0
+    private var restored = false
+    private data class Snapshot(val url: String, val state: GeckoSession.SessionState)
+    private var snapshot: Snapshot? = null
+    override fun onRetainNonConfigurationInstance(): Any? =
+        snapshot?.takeIf { !mainFrameFailed && it.url == lastInternalUrl }
+
+    private val retryLoad = Runnable {
+        val url = recovery.take(foregroundActive && mainFrameFailed && !isDestroyed && !isFinishing)
+        if (url != null && gateway?.let { GatewayPolicy.sameOrigin(url, it.url) } == true) {
+            session?.loadUri(url)
+        }
+    }
+    private fun scheduleRetry() {
+        retryHandler.removeCallbacks(retryLoad)
+        if (foregroundActive) recovery.delay()?.let { retryHandler.postDelayed(retryLoad, it) }
+    }
     private var settingsDialog: AlertDialog? = null
     private var pendingFile: GeckoSession.PromptDelegate.FilePrompt? = null
     private var pendingResult: GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? = null
@@ -232,7 +251,9 @@ class MainActivity : Activity() {
         root.requestApplyInsets()
     }
 
-    private fun showStatus(title: String, message: String, retry: Boolean = true) {
+    private fun showStatus(title: String, message: String, retry: Boolean = true, networkFailure: Boolean = false) {
+        if (!networkFailure) recovery.stop()
+        retryHandler.removeCallbacks(retryLoad)
         resetMic()
         mainFrameFailed = true
         statusTitle.text = title
@@ -310,6 +331,9 @@ class MainActivity : Activity() {
         }
         cancelFilePrompt()
 
+        retryHandler.removeCallbacks(retryLoad)
+        snapshot = null
+        pageStarts++
         lastInternalUrl = url
         mainFrameFailed = false
         overlay.visibility = View.GONE
@@ -351,15 +375,32 @@ class MainActivity : Activity() {
                 return null
             }
             override fun onCanGoBack(session: GeckoSession, value: Boolean) { canGoBack = value }
-                        override fun onLoadError(session: GeckoSession, uri: String?, error: WebRequestError): GeckoResult<String>? {
-                showStatus("无法加载 Gateway", "请检查网络、地址和 HTTPS 证书后重试。（错误 ${error.code}）")
+            override fun onLoadError(session: GeckoSession, uri: String?, error: WebRequestError): GeckoResult<String>? {
+                val transient = when (error.code) {
+                    WebRequestError.ERROR_NET_TIMEOUT, WebRequestError.ERROR_NET_RESET,
+                    WebRequestError.ERROR_NET_INTERRUPT, WebRequestError.ERROR_UNKNOWN_HOST,
+                    WebRequestError.ERROR_CONNECTION_REFUSED, WebRequestError.ERROR_OFFLINE -> true
+                    else -> false
+                }
+                recovery.failure(uri, transient)
+                val delay = recovery.delay()
+                val detail = if (delay != null) "网络不稳定，前台 ${delay / 1000} 秒后重试（${recovery.attempts + 1}/3）"
+                    else "请检查网络、地址和 HTTPS 证书后重试。（错误 ${error.code}）"
+                showStatus("无法加载 Gateway", detail, networkFailure = delay != null)
+                scheduleRetry()
                 return null
             }
         }
         gecko.progressDelegate = object : GeckoSession.ProgressDelegate {
+            override fun onSessionStateChange(session: GeckoSession, state: GeckoSession.SessionState) {
+                val url = lastInternalUrl ?: return
+                if (!mainFrameFailed && session === gecko && GatewayPolicy.sameOrigin(url, address.url))
+                    snapshot = Snapshot(url, state)
+            }
             override fun onPageStart(session: GeckoSession, url: String) { beginPage(url) }
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 progress.visibility = View.GONE
+                if (success && !mainFrameFailed) recovery.stop()
                 if (!success && !mainFrameFailed) showStatus("页面加载失败", "请检查网络与服务器后重试。")
             }
             override fun onProgressChange(session: GeckoSession, value: Int) {
@@ -466,6 +507,15 @@ class MainActivity : Activity() {
         content.addView(web, 0, FrameLayout.LayoutParams(-1, -1))
         // Cookies/localStorage live in the engine profile, not this activity Bundle.
         val target = savedState?.getString("pageUrl")?.takeIf { GatewayPolicy.sameOrigin(it, address.url) } ?: address.url
+        fun openEntry() {
+            val saved = lastNonConfigurationInstance as? Snapshot
+            if (saved != null && saved.url == target && GatewayPolicy.sameOrigin(target, address.url)) {
+                restored = runCatching { gecko.restoreState(saved.state) }.isSuccess
+                if (restored) return
+            }
+            recovery.start(target)
+            gecko.loadUri(target)
+        }
         // Install before navigation so the very first page gets isolated styling.
         runtime.webExtensionController.ensureBuiltIn("resource://android/assets/appearance/", "appearance@openclaw.mobile").accept({ extension ->
             runOnUiThread {
@@ -557,16 +607,16 @@ class MainActivity : Activity() {
                     }?.forEach {
                         runtime.storageController.setPermission(it, GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW)
                     }
-                    runOnUiThread { if (!isDestroyed && !isFinishing) gecko.loadUri(target) }
+                    runOnUiThread { if (!isDestroyed && !isFinishing) openEntry() }
                 }, { _ ->
-                    runOnUiThread { if (!isDestroyed && !isFinishing) gecko.loadUri(target) }
+                    runOnUiThread { if (!isDestroyed && !isFinishing) openEntry() }
                 })
             }
             }
         }, { _ ->
             wallpaperStatus = "扩展安装失败"
             runOnUiThread {
-                if (!isDestroyed && !isFinishing) { toast("外观加载失败，已恢复原版界面"); gecko.loadUri(target) }
+                if (!isDestroyed && !isFinishing) { toast("外观加载失败，已恢复原版界面"); openEntry() }
             }
         })
     }
@@ -574,6 +624,8 @@ class MainActivity : Activity() {
     private fun retry() {
         val address = gateway ?: return showSettings()
         val target = lastInternalUrl?.takeIf { GatewayPolicy.sameOrigin(it, address.url) } ?: address.url
+        retryHandler.removeCallbacks(retryLoad)
+        recovery.stop()
         session?.loadUri(target)
     }
 
@@ -614,7 +666,15 @@ class MainActivity : Activity() {
                         }
                         dialog.dismiss()
                         if (browser == null) connect(address)
-                        else { gateway = address; subtitle.text = address.host; lastInternalUrl = address.url; session?.loadUri(address.url) }
+                        else {
+                            retryHandler.removeCallbacks(retryLoad)
+                            recovery.start(address.url)
+                            snapshot = null
+                            gateway = address
+                            subtitle.text = address.host
+                            lastInternalUrl = address.url
+                            session?.loadUri(address.url)
+                        }
                     }
                 }
                 if (address.cleartext) AlertDialog.Builder(this).setTitle("连接局域网 HTTP？")
@@ -682,7 +742,7 @@ class MainActivity : Activity() {
                     else -> bridgeHealth
                 }
                 val poll = if (lastPoll > 0) "${age} 秒前" else "暂无"
-                diagnostic.text = "桥接：$state · 上次成功轮询：$poll\n${pet?.playback.orEmpty()}" +
+                diagnostic.text = "页面启动 $pageStarts 次 · 状态恢复 ${if (restored) "是" else "否"} · 自动重试 ${recovery.attempts} 次\n桥接：$state · 上次成功轮询：$poll\n${pet?.playback.orEmpty()}" +
                     (pet?.let { "\n本次桌宠常亮请求：已拦截 ${it.blockedScreenRequests} 次" } ?: "")
                 testButton.isEnabled = pet != null
                 diagnostic.postDelayed(this, 1000)
@@ -801,17 +861,18 @@ class MainActivity : Activity() {
         outState.putString("pageUrl", lastInternalUrl)
         super.onSaveInstanceState(outState)
     }
-    override fun onPause() { closeLocalPet(); musicPanel?.pause(); foregroundActive = false; bootVideo?.setForeground(false); session?.setActive(PetService.currentPet()?.quick?.busy == true); super.onPause() }
+    override fun onPause() { retryHandler.removeCallbacks(retryLoad); closeLocalPet(); musicPanel?.pause(); foregroundActive = false; bootVideo?.setForeground(false); session?.setActive(PetService.currentPet()?.quick?.busy == true); super.onPause() }
     override fun onResume() {
         super.onResume()
         val requested = pendingMode
         pendingMode = 0
         if (requested > 0 && android.provider.Settings.canDrawOverlays(this)) selectPet(requested) else syncPet()
-        musicPanel?.resume(); foregroundActive = true; completeMic(); bootVideo?.setForeground(true); session?.setActive(bootVideo == null) }
+        musicPanel?.resume(); foregroundActive = true; scheduleRetry(); completeMic(); bootVideo?.setForeground(true); session?.setActive(bootVideo == null) }
     @Deprecated("Platform back navigation retains browser history")
     override fun onBackPressed() { navigateBack() }
-    private fun navigateBack() { if (bootVideo != null) return; if (canGoBack) session?.goBack() else finish() }
+    private fun navigateBack() { if (bootVideo != null) return; if (canGoBack) session?.goBack() else moveTaskToBack(true) }
     override fun onDestroy() {
+        retryHandler.removeCallbacks(retryLoad)
         resetMic()
         PetService.work("unknown")
         foregroundActive = false
